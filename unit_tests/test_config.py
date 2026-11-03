@@ -102,7 +102,7 @@ def test_04_check_env_parse(monkeypatch):
 def test_05_docker(monkeypatch):
     monkeypatch.setenv("SCT_CLUSTER_BACKEND", "docker")
     monkeypatch.setenv("SCT_USE_MGMT", "false")
-    monkeypatch.setenv("SCT_SCYLLA_VERSION", "3.0.3")
+    monkeypatch.setenv("SCT_SCYLLA_VERSION", "2026.1.0")
     conf = sct_config.SCTConfiguration()
     conf.verify_configuration()
     assert "docker_image" in conf.dump_config()
@@ -1068,11 +1068,16 @@ def test_35_append_unsupported_str_options(monkeypatch):
     assert "Option manager_version is not appendable" == str(context.value)
 
 
-def test_36_update_config_based_on_version():
+@pytest.mark.parametrize(
+    "version, expected", [("2025.1.0~dev", True), ("2024.2.0", False), ("latest", False), (None, False)]
+)
+def test_36_update_config_based_on_version(version, expected):
     conf = sct_config.SCTConfiguration()
     conf.verify_configuration()
-    conf.scylla_version = "2025.1.0~dev"
+    conf["experimental_features"] = []
+    conf.scylla_version = version
     conf.update_config_based_on_version()
+    assert ("views-with-tablets" in conf.get("experimental_features")) is expected
 
 
 def test_37_validates_single_thread_count_for_all_throttle_steps(monkeypatch):
@@ -1118,8 +1123,6 @@ def test_37_raises_error_for_invalid_thread_count_type(monkeypatch):
 @pytest.mark.parametrize(
     "backend, version, expected_repo",
     (
-        ("k8s-eks", "2024.1.21", "scylladb/scylla-enterprise"),
-        ("k8s-gke", "2024.1.21", "scylladb/scylla-enterprise"),
         ("k8s-eks", "2025.4.0", "scylladb/scylla"),
         ("k8s-gke", "2025.4.0", "scylladb/scylla"),
         ("docker", "2025.1.0", "scylladb/scylla"),
@@ -1211,7 +1214,7 @@ class TestCommonTags:
     "raw_value,expected",
     [
         ("  2025.1.0  ", "2025.1.0"),
-        ("\t5.4.0\n", "5.4.0"),
+        ("\t2026.1.0\n", "2026.1.0"),
         ("2025.1.0", "2025.1.0"),
     ],
 )

@@ -55,6 +55,7 @@ lazy from argus.common.sct_types import RawEventPayload
 lazy from sdcm import sct_abs_path
 lazy from sdcm.cluster_cloud import extract_short_test_id_from_name
 lazy from sdcm.cluster_k8s import mini_k8s
+lazy from sdcm.command.pipeline import pipeline
 lazy from sdcm.keystore import KeyStore
 lazy from sdcm.localhost import LocalHost
 lazy from sdcm.logcollector import Collector
@@ -301,6 +302,7 @@ def cli(ctx):
         "lint-pipelines",
         "trigger-matrix",
         "trigger-matrix-audit",
+        "pipeline",
     ):
         try_auth_with_okta()
 
@@ -2623,6 +2625,8 @@ def run_test(argv, backend, config, logdir):
         os.environ["_SCT_LOGDIR"] = logdir
 
     os.environ["SCT_TEST_METHOD"] = argv
+    if addopts := os.environ.get("SCT_PYTEST_ADDOPTS"):  # the job's pytest_addopts param
+        os.environ["PYTEST_ADDOPTS"] = addopts
     logfile = os.path.join(get_test_config().logdir(), "output.log")
     sys.stdout = OutputLogger(logfile, sys.stdout)
     sys.stderr = OutputLogger(logfile, sys.stderr)
@@ -2660,6 +2664,9 @@ def run_pytest(target, backend, config, logdir):
 
     if logdir:
         os.environ["_SCT_LOGDIR"] = logdir
+    params = SCTConfiguration()
+    if addopts := params.get("pytest_addopts"):  # from the env (SCT_PYTEST_ADDOPTS) or a yaml
+        os.environ["PYTEST_ADDOPTS"] = addopts
     _logdir = Path(get_test_config().logdir())
     logfile = _logdir / "output.log"
     junit_file = _logdir / "junit.xml"
@@ -2670,7 +2677,7 @@ def run_pytest(target, backend, config, logdir):
         sys.exit(1)
     return_code = pytest.main(["-s", "-v", f"--junit-xml={junit_file}", target])
     test_config = get_test_config()
-    test_config.init_argus_client(params=SCTConfiguration())
+    test_config.init_argus_client(params=params)
     test_config.argus_client().sct_submit_junit_report(file_name=junit_file.name, raw_content=junit_file.read_text())
     sys.exit(return_code)
 
@@ -4170,6 +4177,7 @@ cli.add_command(sct_ssh.gcp_allow_public)
 cli.add_command(sct_ssh.update_scylla_packages)
 cli.add_command(sct_scan_issues.scan_issue_skips)
 cli.add_command(sct_sizing.sizing_group)
+cli.add_command(pipeline)
 
 
 if __name__ == "__main__":

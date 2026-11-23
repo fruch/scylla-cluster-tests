@@ -12,6 +12,7 @@
 # Copyright (c) 2022 ScyllaDB
 
 import logging
+import os
 from typing import Any, List
 
 from sdcm.provision import provisioner_factory
@@ -30,6 +31,7 @@ from sdcm.provision.provisioner import (
     ProvisionError,
     ProvisionUnrecoverableError,
     VmInstance,
+    save_console,
 )
 from sdcm.remote import RemoteCmdRunnerBase
 from sdcm.sct_config import SCTConfiguration
@@ -146,6 +148,9 @@ def provision_instances_with_fallback(
         try:
             wait_cloud_init_completes(remoter=remoter, instance=v_m)
         except Exception:
+            # No node object exists yet, so neither its console checker nor its init failure saves
+            # the console. The collector finds `<name>/console_output.log` anywhere under the logdir.
+            save_console(provisioner, v_m.name, os.path.join(TestConfig.logdir(), v_m.name))
             # No node exists yet to watch for reclaims, so ask the cloud, or SCT-707 retries nothing.
             if pricing_model.is_spot() and _was_reclaimed(provisioner, v_m.name):
                 SpotTerminationEvent(

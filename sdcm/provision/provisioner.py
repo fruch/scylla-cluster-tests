@@ -11,6 +11,7 @@
 #
 # Copyright (c) 2022 ScyllaDB
 
+import logging
 from abc import ABC
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -22,6 +23,9 @@ from invoke import Result
 from sdcm.keystore import SSHKey
 from sdcm.provision.user_data import UserDataObject
 from sdcm.utils.vm_arch import VmArch
+lazy from sdcm.kernel_panic_checker import BaseKernelPanicChecker  # only a type hint here
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass
@@ -169,6 +173,13 @@ class Provisioner(ABC):
     Limits only to machines related to provided test_id.
     """
 
+    # output characters one run_command() call returns, None when run_command() needs SSH:
+    # the log collector reads logs through it in slices when SSH is down (`oob_runner_for()`)
+    oob_chunk_size: int | None = None
+    oob_max_chunks: int = 1
+    # the end of a log the collector keeps
+    oob_max_log_bytes: int = 8 * 1024 * 1024
+
     def __init__(self, test_id: str, region: str, availability_zone: str) -> None:
         self._test_id = test_id
         self._region = region
@@ -234,6 +245,23 @@ class Provisioner(ABC):
     def was_reclaimed(self, name: str) -> bool:
         """True when the cloud took this spot instance back. Backends that cannot tell answer False."""
         return False
+
+    def console_checker(self, name: str, logdir: str) -> "BaseKernelPanicChecker | None":
+        """The backend's console checker for an instance, never started: its stop() saves the console once.
+
+        For an instance whose SSH never came up, before any node object exists (SCT-1471).
+        None when the backend reads no console through its provisioner.
+        """
+        return None
+
+
+def save_console(provisioner: Provisioner, name: str, logdir: str) -> None:
+    """Save the console of an instance SCT can't reach by SSH to `<logdir>/console_output.log` (SCT-1471)."""
+    try:
+        if checker := provisioner.console_checker(name, logdir):
+            checker.stop()  # stop() of a checker never started fetches and saves the console once
+    except Exception:  # noqa: BLE001
+        LOGGER.warning("Failed to save the console of %s", name, exc_info=True)
 
 
 class ProvisionerFactory:

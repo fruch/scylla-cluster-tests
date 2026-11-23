@@ -654,7 +654,7 @@ def _aws_node_with_ssh_down():
 
 
 def test_collect_log_remotely_falls_back_to_ssm_on_an_aws_node(tmp_path):
-    """SCT-1439: the in-test AWSNode had no aws_ssm_runner, so the SSM fallback raised AttributeError."""
+    """SCT-1439: the in-test AWSNode had no SSM runner, so the SSM fallback raised AttributeError."""
     node = _aws_node_with_ssh_down()
     log_file = str(tmp_path / "node" / "system.log")
 
@@ -667,8 +667,8 @@ def test_collect_log_remotely_falls_back_to_ssm_on_an_aws_node(tmp_path):
 
 
 def test_collect_log_remotely_without_ssh_or_ssm_collects_nothing(tmp_path):
-    """collect_log_remotely returns (None, True) for a node reachable by neither SSH nor SSM."""
-    node = SimpleNamespace(remoter=Mock(is_up=Mock(return_value=False)), aws_ssm_runner=None)
+    """collect_log_remotely returns (None, True) for a node reachable by neither SSH nor an out-of-band runner."""
+    node = SimpleNamespace(remoter=Mock(is_up=Mock(return_value=False)), oob_runner=None)
 
     assert LogCollector.collect_log_remotely(node, "journalctl", str(tmp_path / "system.log")) == (None, True)
 
@@ -698,7 +698,7 @@ def test_collect_node_logs_copies_the_local_files_of_a_node_once(tmp_path):
     node_logdir = tmp_path / "longevity-loader-set-88976c04" / node_name
     node_logdir.mkdir(parents=True)
     (node_logdir / "console_output.log").write_text("[   10.42] cloud-init[408]: ...")
-    node = SimpleNamespace(name=node_name, remoter=Mock(is_up=Mock(return_value=False)), aws_ssm_runner=None)
+    node = SimpleNamespace(name=node_name, remoter=Mock(is_up=Mock(return_value=False)), oob_runner=None)
     collector = LoaderLogCollector([node], test_id="88976c04", storage_dir=str(tmp_path / "collected_logs"), params={})
 
     with patch.object(LoaderLogCollector, "archive_to_tarfile", return_value=None):
@@ -715,7 +715,7 @@ def test_collect_node_logs_keeps_the_local_files_when_the_remote_dir_fails(tmp_p
     node_logdir.mkdir(parents=True)
     (node_logdir / "console_output.log").write_text("[   10.42] cloud-init[408]: ...")
     ssm_runner = Mock(run=Mock(side_effect=EndpointConnectionError(endpoint_url="https://ssm.eu-west-1.amazonaws.com")))
-    node = SimpleNamespace(name=node_name, remoter=Mock(is_up=Mock(return_value=False)), aws_ssm_runner=ssm_runner)
+    node = SimpleNamespace(name=node_name, remoter=Mock(is_up=Mock(return_value=False)), oob_runner=ssm_runner)
     collector = LoaderLogCollector([node], test_id="88976c04", storage_dir=str(tmp_path / "collected_logs"), params={})
 
     with patch.object(LoaderLogCollector, "archive_to_tarfile", return_value=None):
@@ -727,7 +727,7 @@ def test_collect_node_logs_keeps_the_local_files_when_the_remote_dir_fails(tmp_p
 def test_collect_node_logs_checks_ssh_of_a_dead_node_once(tmp_path):
     """Each is_up() waits 30s on a node without SSH: asking once per log entity took minutes per node."""
     node = SimpleNamespace(
-        name="longevity-loader-node-88976c04-1", remoter=Mock(is_up=Mock(return_value=False)), aws_ssm_runner=None
+        name="longevity-loader-node-88976c04-1", remoter=Mock(is_up=Mock(return_value=False)), oob_runner=None
     )
     collector = LoaderLogCollector([node], test_id="88976c04", storage_dir=str(tmp_path), params={})
 
@@ -735,3 +735,38 @@ def test_collect_node_logs_checks_ssh_of_a_dead_node_once(tmp_path):
         collector.collect_node_logs()
 
     node.remoter.is_up.assert_called_once()
+
+
+@pytest.mark.parametrize("ssh_up, expected", [(False, "now"), (True, "at provisioning")])
+def test_collect_node_logs_saves_the_console_of_a_node_without_ssh(tmp_path, ssh_up, expected):
+    """A loader whose SSH went down after provisioning had no console at all: only provisioning saved one (Azure #8)."""
+    node_name = "longevity-loader-node-88976c04-1"
+    node_logdir = tmp_path / "longevity-loader-set-88976c04" / node_name
+    node_logdir.mkdir(parents=True)
+    (node_logdir / "console_output.log").write_text("at provisioning")
+
+    class Checker:
+        """Saves the console the way a never-started kernel panic checker does."""
+
+        def __init__(self, name, logdir):
+            self.logdir = logdir
+
+        def stop(self):
+            """Write the current console."""
+            Path(self.logdir).mkdir(parents=True, exist_ok=True)
+            (Path(self.logdir) / "console_output.log").write_text("now")
+
+    instance = SimpleNamespace(name=node_name, _provisioner=SimpleNamespace(console_checker=Checker))
+    node = SimpleNamespace(
+        name=node_name, remoter=Mock(is_up=Mock(return_value=ssh_up)), oob_runner=None, _instance=instance
+    )
+    collector = LoaderLogCollector([node], test_id="88976c04", storage_dir=str(tmp_path / "collected_logs"), params={})
+
+    with (
+        patch.object(LoaderLogCollector, "archive_to_tarfile", return_value=None),
+        patch.object(LoaderLogCollector, "create_remote_storage_dir", return_value=None),
+        patch("sdcm.logcollector.CommandLog.collect", return_value=None),  # the remote half of every entity
+    ):
+        collector.collect_node_logs(local_search_path=str(node_logdir))
+
+    assert (Path(collector.local_dir) / node_name / "console_output.log").read_text() == expected

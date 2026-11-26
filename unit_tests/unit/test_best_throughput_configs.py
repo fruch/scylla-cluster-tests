@@ -11,7 +11,7 @@ from sdcm.utils.rate_search import RateSearchConfig
 
 PREDEFINED_STEPS_BASE = [
     "test-cases/performance/latte-perf-regression-predefined-throughput-steps-tablets.yaml",
-    "configurations/performance/latte_gradual_load_steps_enterprise.yaml",
+    "configurations/performance/latte_gradual_load_steps_i8g.yaml",
     "configurations/disable_kms.yaml",
     "configurations/disable_speculative_retry.yaml",
 ]

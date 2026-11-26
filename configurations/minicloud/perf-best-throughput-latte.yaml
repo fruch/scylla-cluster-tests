@@ -4,7 +4,7 @@
 # configurations/minicloud.yaml last:
 #
 #   -c test-cases/performance/latte-perf-regression-predefined-throughput-steps-tablets.yaml
-#   -c configurations/performance/latte_gradual_load_steps_enterprise.yaml
+#   -c configurations/performance/latte_gradual_load_steps_i8g.yaml
 #   -c configurations/disable_kms.yaml
 #   -c configurations/disable_speculative_retry.yaml
 #   -c configurations/performance/best-throughput/latte_time_bound_write.yaml

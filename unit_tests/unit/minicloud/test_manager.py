@@ -705,6 +705,73 @@ def test_prepare_oci_regions_configures_every_supported_region(tmp_path):
     assert mock_region_cls.return_value.configure.call_count == 3
 
 
+OCI_IMAGE = "ocid1.image.oc1.iad.aaaaimage"
+OCI_CONFIG = {"user": "u", "fingerprint": "f", "tenancy": "t", "region": "us-ashburn-1", "key_content": "KEY"}
+
+
+def test_cache_oci_image_runs_cache_image_in_the_container(tmp_path):
+    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), backend="oci"))
+    seen = {}
+
+    def run(cmd, **kwargs):
+        # the credentials exist, private, only while minicloud runs
+        seen["config"] = (tmp_path / "oci" / "config").read_text()
+        seen["key_mode"] = stat.S_IMODE((tmp_path / "oci" / "key.pem").stat().st_mode)
+        return MagicMock(returncode=0)
+
+    with (
+        patch("sdcm.utils.oci_utils.get_oci_config", return_value=OCI_CONFIG),
+        patch("sdcm.utils.minicloud.manager.subprocess.run", side_effect=run) as mock_run,
+    ):
+        manager.cache_oci_image(OCI_IMAGE, "export-bucket")
+
+    cmd = mock_run.call_args.args[0]
+    assert cmd[:2] == ["docker", "exec"]
+    assert "OCI_CLI_CONFIG_FILE=/root/.cache/minicloud/oci/config" in cmd
+    assert cmd[-9:] == [
+        "minicloud",
+        "minicloud",
+        "cache-image",
+        "oci",
+        OCI_IMAGE,
+        "--oci-bucket",
+        "export-bucket",
+        "--cache-dir",
+        "/root/.cache/minicloud",
+    ]
+    assert "key_file=/root/.cache/minicloud/oci/key.pem" in seen["config"]
+    assert "tenancy=t" in seen["config"]
+    assert seen["key_mode"] == 0o600
+    assert not (tmp_path / "oci" / "key.pem").exists()
+    assert not (tmp_path / "oci" / "config").exists()
+
+
+def test_cache_oci_image_skips_a_cached_image(tmp_path):
+    amis = tmp_path / "amis"
+    amis.mkdir()
+    (amis / "oci-aaaaimage.qcow2").write_bytes(b"QFI")
+    (amis / "oci-aaaaimage.json").write_text("{}")
+    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), backend="oci"))
+
+    with patch("sdcm.utils.minicloud.manager.subprocess.run") as mock_run:
+        manager.cache_oci_image(OCI_IMAGE, "export-bucket")
+
+    mock_run.assert_not_called()
+
+
+def test_cache_oci_image_removes_the_key_when_the_export_fails(tmp_path):
+    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), backend="oci"))
+
+    with (
+        patch("sdcm.utils.oci_utils.get_oci_config", return_value=OCI_CONFIG),
+        patch("sdcm.utils.minicloud.manager.subprocess.run", side_effect=OSError("export failed")),
+        pytest.raises(OSError),
+    ):
+        manager.cache_oci_image(OCI_IMAGE, "export-bucket")
+
+    assert not (tmp_path / "oci" / "key.pem").exists()
+
+
 def test_is_running_true_when_container_running(tmp_path):
     config = MinicloudConfig(state_dir=str(tmp_path))
     manager = MinicloudManager(config=config)

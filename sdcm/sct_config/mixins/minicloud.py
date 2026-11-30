@@ -72,6 +72,10 @@ class MinicloudConfigMixin(BaseModel):
         description="GCS bucket for minicloud GCE image staging. Empty means derive "
         "<project>-minicloud-staging and create it on demand",
     )
+    minicloud_oci_bucket: String = SctField(
+        description="OCI Object Storage bucket, in the tenancy of the KeyStore OCI credentials, that "
+        "minicloud exports an uncached oci_image_db through before an OCI-backend test",
+    )
     minicloud_io_properties_margin: float = SctField(
         ge=0,
         lt=1,

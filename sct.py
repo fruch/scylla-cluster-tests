@@ -366,6 +366,8 @@ def start_minicloud(backend, config):
         # Guests must get IPs inside the routed guest range - see prepare_gce_network.
         manager.prepare_gce_network()
     elif backend in OCI_BACKENDS:
+        if image_id := params.get("oci_image_db"):
+            manager.cache_oci_image(image_id, params.get("minicloud_oci_bucket"))
         manager.prepare_oci_regions()
 
     click.echo(f"Minicloud started (endpoint: http://localhost:{cfg.port}, region: {cfg.region})")

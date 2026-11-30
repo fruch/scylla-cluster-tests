@@ -988,6 +988,58 @@ class MinicloudManager:
             LOGGER.info("Preparing OCI region '%s' for minicloud...", region_name)
             OciRegion(region_name=region_name).configure()
 
+    def cache_oci_image(self, image_id: str, bucket: str) -> None:
+        """Have minicloud export the real OCI image ``image_id`` into its cache through
+        ``bucket``, with the KeyStore OCI credentials (``minicloud cache-image oci``).
+
+        It runs before the test because a cold export takes 11 to 56 minutes, longer than
+        SCT waits for a launch; once cached it is a no-op. The running minicloud serves an
+        image cached after its start on the first lookup.
+        """
+        from sdcm.utils.oci_utils import get_oci_config  # noqa: PLC0415
+
+        key = "oci-" + image_id.rsplit(".", 1)[-1]
+        amis = Path(self.config.state_dir) / "amis"
+        if (amis / f"{key}.qcow2").exists() and (amis / f"{key}.json").exists():
+            LOGGER.info("OCI image %s is already in the minicloud cache", image_id)
+            return
+        # the paths minicloud sees: the container mounts state_dir at its own cache dir
+        cache_dir = self.config.state_dir if self.config.native else "/root/.cache/minicloud"
+        oci_dir = Path(self.config.state_dir) / "oci"
+        oci_dir.mkdir(mode=0o700, exist_ok=True)
+        creds = get_oci_config()
+        key_file, config_file = oci_dir / "key.pem", oci_dir / "config"
+        try:
+            for path, text in (
+                (key_file, creds["key_content"]),
+                (
+                    config_file,
+                    "[DEFAULT]\n"
+                    + "".join(f"{name}={creds[name]}\n" for name in ("user", "fingerprint", "tenancy", "region"))
+                    + f"key_file={cache_dir}/oci/key.pem\n",
+                ),
+            ):
+                path.touch(mode=0o600)
+                path.write_text(text)
+            env = {
+                "OCI_CLI_CONFIG_FILE": f"{cache_dir}/oci/config",
+                "OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING": "True",
+            }
+            args = ["cache-image", "oci", image_id, "--oci-bucket", bucket, "--cache-dir", cache_dir]
+            LOGGER.info(
+                "minicloud is exporting OCI image %s through bucket %s (11 to 56 minutes cold)", image_id, bucket
+            )
+            if self.config.native:
+                subprocess.run([MINICLOUD_BINARY, *args], env={**os.environ, **env}, check=True)
+            else:
+                env_args = [arg for name, value in env.items() for arg in ("-e", f"{name}={value}")]
+                subprocess.run(
+                    ["docker", "exec", *env_args, self.config.container_name, MINICLOUD_BINARY, *args], check=True
+                )
+        finally:
+            key_file.unlink(missing_ok=True)
+            config_file.unlink(missing_ok=True)
+
     def set_env_overrides(self) -> None:
         """Point the cloud SDKs at this manager's endpoint.
 

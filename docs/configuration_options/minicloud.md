@@ -6,7 +6,7 @@ Minicloud is an AWS-API-compatible environment rather than a cloud of its own: i
 the `aws`, `gce` or `azure` cluster backend and an endpoint override, and these options control
 the local minicloud service.
 
-**25 options.**
+**26 options.**
 
 
 <a id="minicloud_azure_scratch_resource_group"></a>
@@ -82,6 +82,17 @@ EC2 API endpoint URL for minicloud. When set, SCT adapts for minicloud limitatio
 GCS bucket for minicloud GCE image staging. Empty means derive <project>-minicloud-staging and create it on demand
 
 **default:** N/A
+
+**type:** str (appendable)
+
+
+<a id="minicloud_oci_bucket"></a>
+
+## **minicloud_oci_bucket** / SCT_MINICLOUD_OCI_BUCKET
+
+OCI Object Storage bucket, in the tenancy of the KeyStore OCI credentials, that minicloud exports an uncached [`oci_image_db`](oci-backend.md#oci_image_db) through before an OCI-backend test
+
+**default:** minicloud-image-export
 
 **type:** str (appendable)
 

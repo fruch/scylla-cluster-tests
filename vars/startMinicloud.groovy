@@ -191,6 +191,10 @@ def call(Map params, boolean localAgent = false) {
     if [[ -n "${params.region ?: ''}" ]] ; then
         export SCT_MINICLOUD_REGIONS="${params.region}"
     fi
+    # start-minicloud has minicloud export an uncached OCI image before the test
+    if [[ -n "${params.oci_image_db ?: ''}" ]] ; then
+        export SCT_OCI_IMAGE_DB="${params.oci_image_db}"
+    fi
 
     RUNNER_IP="${runnerIp}"
     if [[ -n "\${RUNNER_IP}" ]] ; then

@@ -1,5 +1,6 @@
 import contextlib
 import dataclasses
+import hashlib
 import os
 import re
 import shutil
@@ -585,3 +586,22 @@ def test_runner_id_rejects_empty_output(tmp_path):
     """An `id` call that succeeds with no output is treated as a failure."""
     result = run_hydra_runner_id(tmp_path, failures=0, output="")
     assert result.returncode == 1
+
+
+@pytest.mark.parametrize("tag_mode", ["hash", "version"])
+def test_print_image(monkeypatch, tag_mode):
+    """--print-image prints the hash tag by default, and the docker/env/version tag with HYDRA_IMAGE_TAG=version."""
+    monkeypatch.setenv("HYDRA_IMAGE_TAG", tag_mode)
+    if tag_mode == "version":
+        expected_tag = "v" + Path(sct_abs_path("docker/env/version")).read_text(encoding="utf-8").strip()
+    else:
+        # sha256 of the `sha256sum Dockerfile uv.lock pyproject.toml` listing, as hydra.sh computes it
+        listing = "".join(
+            f"{hashlib.sha256(Path(sct_abs_path(name)).read_bytes()).hexdigest()}  {name}\n"
+            for name in ("Dockerfile", "uv.lock", "pyproject.toml")
+        )
+        expected_tag = "h-" + hashlib.sha256(listing.encode()).hexdigest()[:12]
+
+    result = LocalCmdRunner().run(sct_abs_path("docker/env/hydra.sh") + " --print-image")
+
+    assert result.stdout.strip() == f"docker.io/scylladb/hydra:{expected_tag}"

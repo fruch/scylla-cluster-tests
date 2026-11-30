@@ -33,6 +33,8 @@ SCT_TAG_KEYS = (
     "ssh_user",
     "ssh_key",
     "logs_collected",
+    # TestConfig.common_tags() puts it on every instance
+    "billing_project",
     # The instance's hourly price, written when it is created so cleanup can cost it.
     "price_per_hour_micro_usd",
     "pricing_tier",

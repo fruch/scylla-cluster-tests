@@ -74,9 +74,6 @@ issue open.
 - An example in a description or a commit message never puts a real key
   after a closing keyword. The sync acts on it, also inside an HTML comment or
   backticks. Write `SCT-xxxx`.
-- Never put a word that ends in a closing keyword right before a key. The sync
-  matches the end of any word, so `hotfix: SCT-xxxx` or `prefix SCT-xxxx`
-  closes the issue.
 - Never put a closing keyword before a GitHub issue or pull request number
   that this pull request does not fix. GitHub closes that one on merge.
 

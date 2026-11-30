@@ -156,7 +156,12 @@ lazy from sdcm.utils.log import disable_loggers_during_startup, setup_stdout_log
 lazy from sdcm.utils.minicloud.activation import check_minicloud_reachability, set_minicloud_endpoint_env
 lazy from sdcm.utils.minicloud.bootstrap import ensure_minicloud_ready
 lazy from sdcm.utils.minicloud.config import MinicloudConfig
-lazy from sdcm.utils.minicloud.endpoint import AZURE_BACKENDS, get_minicloud_endpoint, is_minicloud_active
+lazy from sdcm.utils.minicloud.endpoint import (
+    AZURE_BACKENDS,
+    OCI_BACKENDS,
+    get_minicloud_endpoint,
+    is_minicloud_active,
+)
 lazy from sdcm.utils.minicloud.log_collection import (
     collect_minicloud_guest_serial_logs,
     collect_minicloud_logs,
@@ -360,6 +365,8 @@ def start_minicloud(backend, config):
     elif backend in ("gce", "gce-siren"):
         # Guests must get IPs inside the routed guest range - see prepare_gce_network.
         manager.prepare_gce_network()
+    elif backend in OCI_BACKENDS:
+        manager.prepare_oci_regions()
 
     click.echo(f"Minicloud started (endpoint: http://localhost:{cfg.port}, region: {cfg.region})")
     if backend in AZURE_BACKENDS:

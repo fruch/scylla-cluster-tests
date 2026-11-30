@@ -2097,7 +2097,7 @@ def _real_cloud_api():
     """
     saved = {
         var: os.environ.pop(var)
-        for var in ("AWS_ENDPOINT_URL", "GCE_ENDPOINT_URL", "AZURE_ENDPOINT_URL")
+        for var in ("AWS_ENDPOINT_URL", "GCE_ENDPOINT_URL", "AZURE_ENDPOINT_URL", "OCI_ENDPOINT_URL")
         if var in os.environ
     }
     try:

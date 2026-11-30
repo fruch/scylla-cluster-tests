@@ -178,6 +178,22 @@ def test_set_endpoint_env_exports_azure_vars_for_azure_backend():
     assert os.environ["AWS_ENDPOINT_URL"] == "http://localhost:5000"
 
 
+def test_set_endpoint_env_exports_oci_endpoint_for_oci_backend():
+    set_minicloud_endpoint_env("http://localhost:5000", "oci")
+    assert os.environ["OCI_ENDPOINT_URL"] == "http://localhost:5000"
+    assert is_minicloud_active() is True
+
+
+def test_set_endpoint_env_leaves_oci_unset_for_other_backends():
+    set_minicloud_endpoint_env("http://localhost:5000", "aws")
+    assert "OCI_ENDPOINT_URL" not in os.environ
+
+
+def test_set_endpoint_env_refuses_a_remote_oci_endpoint():
+    with pytest.raises(MinicloudError, match="oci backend needs a localhost"):
+        set_minicloud_endpoint_env("http://10.0.0.5:5000", "oci")
+
+
 @pytest.fixture
 def fresh_azure_service(monkeypatch):
     """Start each test from a new AzureService: the provider classes build one at import time"""

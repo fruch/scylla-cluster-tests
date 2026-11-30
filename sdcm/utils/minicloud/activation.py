@@ -9,6 +9,7 @@ from sdcm.utils.minicloud.config import MINICLOUD_HEALTH_ACTION, MinicloudError
 from sdcm.utils.minicloud.endpoint import (
     AZURE_BACKENDS,
     MINICLOUD_PORT,
+    OCI_BACKENDS,
     get_minicloud_endpoint,
     get_minicloud_tls_endpoint,
 )
@@ -71,10 +72,17 @@ def set_minicloud_endpoint_env(endpoint: str, backend: str, ca_bundle: str | Non
             f"the azure backend needs a localhost minicloud endpoint, got {endpoint}: "
             "minicloud's TLS certificate is issued for localhost only"
         )
+    if backend in OCI_BACKENDS and urlparse(endpoint).hostname != "localhost":
+        raise MinicloudError(
+            f"the oci backend needs a localhost minicloud endpoint, got {endpoint}: "
+            "OciService routes its clients to minicloud only for a localhost OCI_ENDPOINT_URL"
+        )
     os.environ["AWS_ENDPOINT_URL"] = endpoint
     os.environ["SCT_MINICLOUD_ENDPOINT_URL"] = endpoint
     if backend in ("gce", "gce-siren"):
         os.environ["GCE_ENDPOINT_URL"] = endpoint
+    if backend in OCI_BACKENDS:
+        os.environ["OCI_ENDPOINT_URL"] = endpoint
     if backend in AZURE_BACKENDS:
         os.environ["AZURE_ENDPOINT_URL"] = get_minicloud_tls_endpoint(endpoint)
         if ca_bundle:

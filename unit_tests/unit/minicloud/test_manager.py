@@ -517,6 +517,7 @@ def test_stop_calls_docker_rm_force(tmp_path):
 def test_stop_clears_env_vars(tmp_path, monkeypatch):
     monkeypatch.setenv("AWS_ENDPOINT_URL", "http://localhost:5000")
     monkeypatch.setenv("GCE_ENDPOINT_URL", "http://localhost:5000")
+    monkeypatch.setenv("OCI_ENDPOINT_URL", "http://localhost:5000")
 
     config = MinicloudConfig(state_dir=str(tmp_path))
     manager = MinicloudManager(config=config)
@@ -526,6 +527,7 @@ def test_stop_clears_env_vars(tmp_path, monkeypatch):
 
     assert "AWS_ENDPOINT_URL" not in os.environ
     assert "GCE_ENDPOINT_URL" not in os.environ
+    assert "OCI_ENDPOINT_URL" not in os.environ
 
 
 def test_stop_terminates_log_process(tmp_path):
@@ -687,6 +689,20 @@ def test_prepare_regions_reraises_non_ssm_exceptions(tmp_path):
         mock_region_cls.return_value = mock_region
         with pytest.raises(Exception, match="vpc"):
             manager.prepare_regions()
+
+
+def test_prepare_oci_regions_configures_every_supported_region(tmp_path):
+    manager = MinicloudManager(config=MinicloudConfig(state_dir=str(tmp_path), backend="oci"))
+
+    with patch("sdcm.utils.oci_region.OciRegion") as mock_region_cls:
+        manager.prepare_oci_regions()
+
+    assert [call.kwargs["region_name"] for call in mock_region_cls.call_args_list] == [
+        "us-ashburn-1",
+        "us-phoenix-1",
+        "eu-frankfurt-1",
+    ]
+    assert mock_region_cls.return_value.configure.call_count == 3
 
 
 def test_is_running_true_when_container_running(tmp_path):

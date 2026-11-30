@@ -67,6 +67,8 @@ from sdcm.provision.security import ScyllaOpenPorts
 from sdcm.utils.builder_access import BUILDER_SSH_PORT, flatten_sources, get_builder_ssh_sources
 from sdcm.utils.get_username import get_username
 from sdcm.utils.lock_utils import KeyBasedLock
+from sdcm.utils.minicloud.addressing import MINICLOUD_OCI_REGION_INDEX_OFFSET
+from sdcm.utils.minicloud.endpoint import get_minicloud_oci_endpoint
 from sdcm.utils.oci_utils import (
     SUPPORTED_REGIONS,
     OciService,
@@ -89,6 +91,10 @@ class OciRegion:
     def __init__(self, region_name: str):
         self.region_name = region_name
         region_index = self._region_index()
+        # minicloud guests must stay in the range its host routes into the TUN, apart from
+        # any real VCN the host sits in: see sdcm/utils/minicloud/addressing.py
+        if get_minicloud_oci_endpoint():
+            region_index += MINICLOUD_OCI_REGION_INDEX_OFFSET
         self.vcn_ipv4_cidr = ip_network(self.SCT_VCN_CIDR_TMPL.format(region_index))
         self._vcn_ipv6_cidr = None
         self._builder_security_list = None

@@ -873,10 +873,8 @@ class MinicloudManager:
         if self.config.native and self.config.log_file:
             # After the process exits, so the copy holds its shutdown output.
             collect_native_minicloud_log(os.path.dirname(self.config.log_file), self.config.native_log_file)
-        os.environ.pop("AWS_ENDPOINT_URL", None)
-        os.environ.pop("GCE_ENDPOINT_URL", None)
-        os.environ.pop("AZURE_ENDPOINT_URL", None)
-        os.environ.pop("SCT_MINICLOUD_ENDPOINT_URL", None)
+        for var in SCT_ENDPOINT_ENV_VARS:
+            os.environ.pop(var, None)
         if self._ca_bundle:
             if self._previous_requests_ca_bundle is None:
                 os.environ.pop("REQUESTS_CA_BUNDLE", None)
@@ -974,6 +972,21 @@ class MinicloudManager:
                 else:
                     raise
             LOGGER.info("Region '%s' prepared.", region_name)
+
+    def prepare_oci_regions(self) -> None:
+        """Create each OCI region's SCT VCN and the `sct` defined-tag namespace, as
+        `hydra prepare-regions` does once on real OCI. minicloud starts empty, and a launch
+        with SCT's defined tags fails until the namespace exists.
+
+        Must be called only after OCI_ENDPOINT_URL is set (i.e., after start()).
+        """
+        # the OCI SDK is heavy and only OCI runs need it
+        from sdcm.utils.oci_region import OciRegion  # noqa: PLC0415
+        from sdcm.utils.oci_utils import SUPPORTED_REGIONS  # noqa: PLC0415
+
+        for region_name in SUPPORTED_REGIONS:
+            LOGGER.info("Preparing OCI region '%s' for minicloud...", region_name)
+            OciRegion(region_name=region_name).configure()
 
     def set_env_overrides(self) -> None:
         """Point the cloud SDKs at this manager's endpoint.

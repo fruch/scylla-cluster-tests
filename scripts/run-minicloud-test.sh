@@ -2,10 +2,10 @@
 # One entry point for every local minicloud test flow.
 #
 # Usage:
-#   scripts/run-minicloud-test.sh [-b aws|gce|azure] [-f ami|repo|provision|upgrade|scale] [-m direct|hydra]
+#   scripts/run-minicloud-test.sh [-b aws|gce|azure|oci] [-f ami|repo|provision|upgrade|scale] [-m direct|hydra]
 #
-#   -b  backend to emulate: aws, gce or azure       (default: aws)
-#   -f  flavor: ami       - image-based artifacts test (AMI / GCE image / Azure image)
+#   -b  backend to emulate: aws, gce, azure or oci  (default: aws)
+#   -f  flavor: ami       - image-based artifacts test (AMI / GCE image / Azure image / OCI image)
 #               repo      - deb/rpm repo-install artifacts test
 #               provision - provisioning smoke test (longevity + nemesis)
 #               upgrade   - rolling upgrade, 3 nodes, shrunk workloads
@@ -15,7 +15,10 @@
 #                                                   (default: direct)
 #
 # Required env (per flavor):
-#   SCT_SCYLLA_VERSION      - e.g. 2026.2  (or SCT_AMI_ID_DB_SCYLLA / SCT_GCE_IMAGE_DB / SCT_AZURE_IMAGE_DB for ami)
+#   SCT_SCYLLA_VERSION      - e.g. 2026.2  (or SCT_AMI_ID_DB_SCYLLA / SCT_GCE_IMAGE_DB / SCT_AZURE_IMAGE_DB /
+#                             SCT_OCI_IMAGE_DB for ami)
+#   SCT_OCI_IMAGE_DB        - OCI backend: an image already in the minicloud cache
+#                             (`minicloud cache-image oci <ocid> --oci-bucket <bucket>`)
 #   GCS_KEY_FILE / GOOGLE_APPLICATION_CREDENTIALS - GCE backend only (image export)
 #   SCT_AZURE_IMAGE_DB      - Azure backend, every flavor, unless SCT_SCYLLA_VERSION is a released version
 #                             (e.g. 2026.1, resolved to its community gallery image on real Azure):
@@ -67,7 +70,8 @@ case "$FLAVOR" in
         case "$BACKEND" in
             gce)   DEFAULT_CASE="test-cases/artifacts/gce-image.yaml" ;;
             azure) DEFAULT_CASE="test-cases/artifacts/azure-image.yaml" ;;
-            *)     DEFAULT_CASE="test-cases/artifacts/ami.yaml" ;;
+            oci)   DEFAULT_CASE="test-cases/artifacts/oci-image.yaml" ;;
+            *)    DEFAULT_CASE="test-cases/artifacts/ami.yaml" ;;
         esac
         ;;
     repo)
@@ -111,8 +115,9 @@ BACKEND_CONFIGS=()
 unset SCT_TEST_CASE
 
 if [[ "$FLAVOR" != "provision" && -z "${SCT_SCYLLA_VERSION:-}" &&
-      -z "${SCT_AMI_ID_DB_SCYLLA:-}" && -z "${SCT_GCE_IMAGE_DB:-}" && -z "${SCT_AZURE_IMAGE_DB:-}" ]]; then
-    echo "ERROR: set SCT_SCYLLA_VERSION=x.y.z (or SCT_AMI_ID_DB_SCYLLA / SCT_GCE_IMAGE_DB / SCT_AZURE_IMAGE_DB)" >&2
+      -z "${SCT_AMI_ID_DB_SCYLLA:-}" && -z "${SCT_GCE_IMAGE_DB:-}" && -z "${SCT_AZURE_IMAGE_DB:-}" &&
+      -z "${SCT_OCI_IMAGE_DB:-}" ]]; then
+    echo "ERROR: set SCT_SCYLLA_VERSION=x.y.z (or SCT_AMI_ID_DB_SCYLLA / SCT_GCE_IMAGE_DB / SCT_AZURE_IMAGE_DB / SCT_OCI_IMAGE_DB)" >&2
     exit 5
 fi
 
@@ -144,6 +149,8 @@ export SCT_MINICLOUD_ENDPOINT_URL="${SCT_MINICLOUD_ENDPOINT_URL:-http://localhos
 # AMIs live in eu-west-1 (minicloud validates uncached AMIs against its own region)
 [[ "$BACKEND" == "aws" ]] && export SCT_REGION_NAME="${SCT_REGION_NAME:-eu-west-1}"
 [[ "$BACKEND" == "azure" ]] && export SCT_AZURE_REGION_NAME="${SCT_AZURE_REGION_NAME:-eastus}"
+# the OCI image minicloud's CI caches (ci/oci-image-id) is an us-ashburn-1 image
+[[ "$BACKEND" == "oci" ]] && export SCT_OCI_REGION_NAME="${SCT_OCI_REGION_NAME:-us-ashburn-1}"
 # local-dev conveniences — CI sets its own
 export SCT_USE_MGMT="${SCT_USE_MGMT:-false}"
 export SCT_ENABLE_ARGUS="${SCT_ENABLE_ARGUS:-false}"

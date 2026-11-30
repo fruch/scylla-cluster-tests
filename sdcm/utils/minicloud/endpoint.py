@@ -20,8 +20,15 @@ MINICLOUD_AZURE_TENANT = "00000000-0000-0000-0000-000000000000"
 MINICLOUD_AZURE_CLIENT_ID = "minicloud"
 MINICLOUD_AZURE_CLIENT_SECRET = "minicloud"
 AZURE_BACKENDS = ("azure",)
+OCI_BACKENDS = ("oci",)
 # The variables that point SCT and its cloud SDKs at minicloud.
-SCT_ENDPOINT_ENV_VARS = ("AWS_ENDPOINT_URL", "GCE_ENDPOINT_URL", "AZURE_ENDPOINT_URL", "SCT_MINICLOUD_ENDPOINT_URL")
+SCT_ENDPOINT_ENV_VARS = (
+    "AWS_ENDPOINT_URL",
+    "GCE_ENDPOINT_URL",
+    "AZURE_ENDPOINT_URL",
+    "OCI_ENDPOINT_URL",
+    "SCT_MINICLOUD_ENDPOINT_URL",
+)
 
 
 class MinicloudActivationError(RuntimeError):
@@ -33,6 +40,18 @@ def get_minicloud_azure_endpoint() -> str | None:
     azure_endpoint = os.environ.get("AZURE_ENDPOINT_URL", "")
     if azure_endpoint and "localhost" in azure_endpoint:
         return azure_endpoint
+    return None
+
+
+def get_minicloud_oci_endpoint() -> str | None:
+    """OCI_ENDPOINT_URL when it points at minicloud (localhost), else None.
+
+    The OCI SDK has no endpoint variable of its own: OciService passes this to its
+    clients as ``service_endpoint``, with the region as minicloud's ``/oci/<region>`` path.
+    """
+    oci_endpoint = os.environ.get("OCI_ENDPOINT_URL", "")
+    if oci_endpoint and "localhost" in oci_endpoint:
+        return oci_endpoint.rstrip("/")
     return None
 
 
@@ -57,7 +76,7 @@ def is_minicloud_active(params=None) -> bool:
     if gce_endpoint and "localhost" in gce_endpoint:
         return True
 
-    if get_minicloud_azure_endpoint():
+    if get_minicloud_azure_endpoint() or get_minicloud_oci_endpoint():
         return True
 
     if os.environ.get("SCT_MINICLOUD_ENDPOINT_URL", ""):
@@ -79,7 +98,7 @@ def get_minicloud_endpoint(params=None) -> str:
     endpoint = os.environ.get("SCT_MINICLOUD_ENDPOINT_URL", "")
     if endpoint:
         return endpoint
-    for sdk_endpoint_var in ("AWS_ENDPOINT_URL", "GCE_ENDPOINT_URL"):
+    for sdk_endpoint_var in ("AWS_ENDPOINT_URL", "GCE_ENDPOINT_URL", "OCI_ENDPOINT_URL"):
         endpoint = os.environ.get(sdk_endpoint_var, "")
         if endpoint and "localhost" in endpoint:
             return endpoint

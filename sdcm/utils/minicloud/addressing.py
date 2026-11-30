@@ -15,6 +15,7 @@ import cycle through sct_config.
 #   * GCE:   10.176.0.0/16 .. 10.179.0.0/16, qa-vpc subnets from prepare_gce_network()
 #            (GCE auto-mode would use the unrouted 10.128.0.0/9).
 #   * Azure: 10.180.0.0/16 .. 10.183.0.0/16, one VNet per MINICLOUD_AZURE_REGIONS entry.
+#   * OCI:   10.184.0.0/16 .. 10.186.0.0/16, OciRegion adds 184 to the region index.
 #
 # The TUN address stays outside every routed range.
 MINICLOUD_REGION_INDEX_OFFSET = 160
@@ -28,6 +29,7 @@ MINICLOUD_GCE_SUBNET_CIDR_TMPL = "10.{}.0.0/16"
 MINICLOUD_AZURE_REGION_INDEX_OFFSET = 180
 # The order defines each region VNet index, so only append.
 MINICLOUD_AZURE_REGIONS = ("eastus", "eastus2", "westus2", "northeurope")
+MINICLOUD_OCI_REGION_INDEX_OFFSET = 184
 
 
 def azure_vnet_address_space(region: str) -> str:

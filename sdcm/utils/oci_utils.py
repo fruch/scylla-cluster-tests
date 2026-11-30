@@ -34,6 +34,7 @@ from oci.work_requests import WorkRequestClient
 
 from sdcm.keystore import KeyStore
 from sdcm.utils.metaclasses import Singleton
+from sdcm.utils.minicloud.endpoint import get_minicloud_oci_endpoint
 from sdcm.utils.scylla_sha import scylla_sha_from_version, scylla_version_matches_sha, sha_selector
 from sdcm.utils.vm_arch import VmArch
 
@@ -147,26 +148,36 @@ class OciService(metaclass=Singleton):
     def config(self) -> dict:
         return get_oci_config()
 
+    def _minicloud_kwargs(self, region: str | None) -> dict:
+        """Point a client at minicloud's ``/oci/<region>`` when minicloud is active, else nothing.
+
+        Read per client, not cached, so a real-cloud scope that unsets OCI_ENDPOINT_URL
+        (the SCT runner) gets real OCI clients. minicloud ignores the request signature.
+        """
+        if endpoint := get_minicloud_oci_endpoint():
+            return {"service_endpoint": f"{endpoint}/oci/{region or self.config['region']}"}
+        return {}
+
     def get_compute_client(self, region: str | None = None) -> ComputeClient:
         """Get Compute client for specified region."""
         config = self.config.copy()
         if region:
             config["region"] = region
-        return ComputeClient(config, retry_strategy=OCI_RETRY_STRATEGY)
+        return ComputeClient(config, retry_strategy=OCI_RETRY_STRATEGY, **self._minicloud_kwargs(region))
 
     def get_identity_client(self, region: str | None = None) -> IdentityClient:
         """Get Identity client for specified region."""
         config = self.config.copy()
         if region:
             config["region"] = region
-        return IdentityClient(config, retry_strategy=OCI_RETRY_STRATEGY)
+        return IdentityClient(config, retry_strategy=OCI_RETRY_STRATEGY, **self._minicloud_kwargs(region))
 
     def get_network_client(self, region: str | None = None) -> VirtualNetworkClient:
         """Get Virtual Network client for specified region."""
         config = self.config.copy()
         if region:
             config["region"] = region
-        return VirtualNetworkClient(config, retry_strategy=OCI_RETRY_STRATEGY)
+        return VirtualNetworkClient(config, retry_strategy=OCI_RETRY_STRATEGY, **self._minicloud_kwargs(region))
 
     def get_object_storage_client(self, region: str | None = None) -> ObjectStorageClient:
         """Get Object Storage client for specified region."""
@@ -180,7 +191,7 @@ class OciService(metaclass=Singleton):
         config = self.config.copy()
         if region:
             config["region"] = region
-        return BlockstorageClient(config, retry_strategy=OCI_RETRY_STRATEGY)
+        return BlockstorageClient(config, retry_strategy=OCI_RETRY_STRATEGY, **self._minicloud_kwargs(region))
 
     def get_work_request_client(self, region: str | None = None) -> WorkRequestClient:
         """Get Work Request client for specified region."""

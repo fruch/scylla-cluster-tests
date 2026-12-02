@@ -169,6 +169,13 @@ class ScyllaInstanceParamsBuilder(AWSInstanceParamsBuilder):
 
     @computed_field
     @property
+    def Placement(self) -> Optional[AWSPlacementInfo]:
+        placement = super().Placement
+        placement.Tenancy = self.params.get("aws_db_tenancy") or "default"
+        return placement
+
+    @computed_field
+    @property
     def BlockDeviceMappings(self) -> List[AWSDiskMapping]:
         device_mappings = super().BlockDeviceMappings
         volume_type = self.params.get("data_volume_disk_type")

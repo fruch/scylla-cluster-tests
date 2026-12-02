@@ -235,6 +235,7 @@ use_dns_names: false
 
 use_placement_group: false
 aws_placement_group_strategy: "cluster"
+aws_db_tenancy: "default"
 use_capacity_reservation: false
 use_dedicated_host: false
 

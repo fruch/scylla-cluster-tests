@@ -21,6 +21,7 @@ from sdcm.provision.aws import utils as aws_utils
 from sdcm.provision.aws.utils import create_cluster_placement_groups_aws, joins_placement_group
 from sdcm.sct_config import SCTConfiguration
 from sdcm.sct_provision.aws.cluster import DBCluster, LoaderCluster, MonitoringCluster, PlacementGroup
+from sdcm.sct_provision.aws.instance_parameters_builder import LoaderInstanceParamsBuilder, ScyllaInstanceParamsBuilder
 
 
 class _Params(dict):
@@ -125,3 +126,34 @@ def test_spread_rejects_configs_aws_cannot_place(overrides, error):
 )
 def test_valid_placement_configs_pass(overrides):
     SCTConfiguration._validate_placement_group_required_values(_params(**overrides))
+
+
+@pytest.mark.parametrize(
+    "builder,tenancy,expected",
+    [
+        (ScyllaInstanceParamsBuilder, "dedicated", "dedicated"),
+        (ScyllaInstanceParamsBuilder, "default", "default"),
+        (LoaderInstanceParamsBuilder, "dedicated", "default"),
+    ],
+)
+def test_db_tenancy_applies_only_to_db_nodes(builder, tenancy, expected):
+    params = _params(aws_db_tenancy=tenancy)
+    placement = builder.model_construct(params=params, region_id=0, availability_zone=0, placement_group="pg").Placement
+    assert (placement.Tenancy, placement.GroupName, placement.AvailabilityZone) == (expected, "pg", "us-east-1a")
+
+
+@pytest.mark.parametrize(
+    "overrides,error",
+    [
+        ({"aws_placement_group_strategy": "spread"}, "can't be used with aws_placement_group_strategy 'spread'"),
+        ({"use_capacity_reservation": True}, "can't be used with use_capacity_reservation"),
+        ({"use_dedicated_host": True}, "can't be used with use_dedicated_host"),
+    ],
+)
+def test_dedicated_tenancy_rejects_configs_aws_cannot_place(overrides, error):
+    with pytest.raises(AssertionError, match=error):
+        SCTConfiguration._validate_placement_group_required_values(_params(aws_db_tenancy="dedicated", **overrides))
+
+
+def test_dedicated_tenancy_with_cluster_group_passes():
+    SCTConfiguration._validate_placement_group_required_values(_params(aws_db_tenancy="dedicated"))

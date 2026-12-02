@@ -1273,6 +1273,15 @@ Strategy of the placement group created when use_placement_group is true.<br>'cl
 **type:** str (appendable)
 
 
+## **aws_db_tenancy** / SCT_AWS_DB_TENANCY
+
+Tenancy of the AWS DB nodes. 'default' (default): shared hardware.<br>'dedicated': Dedicated Instances, on hardware no other AWS account uses (costs more, plus a<br>per-region hourly fee). It doesn't stop DB nodes of the same test from sharing a host.<br>Loader and monitor nodes always use 'default'.
+
+**default:** default
+
+**type:** str (appendable)
+
+
 ## **subnet_id** / SCT_SUBNET_ID
 
 AWS subnet ids to use

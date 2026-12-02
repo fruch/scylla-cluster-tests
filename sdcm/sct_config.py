@@ -1210,6 +1210,16 @@ class SCTConfiguration(dict):
              'spread': each DB node goes on separate hardware (its own rack), so DB nodes never share a host;
              loader nodes stay out of the group. AWS allows at most 7 instances per spread group per AZ.""",
         ),
+        dict(
+            name="aws_db_tenancy",
+            env="SCT_AWS_DB_TENANCY",
+            type=str,
+            choices=["default", "dedicated"],
+            help="""Tenancy of the AWS DB nodes. 'default' (default): shared hardware.
+             'dedicated': Dedicated Instances, on hardware no other AWS account uses (costs more, plus a
+             per-region hourly fee). It doesn't stop DB nodes of the same test from sharing a host.
+             Loader and monitor nodes always use 'default'.""",
+        ),
         dict(name="subnet_id", env="SCT_SUBNET_ID", type=str_or_list, help="AWS subnet ids to use"),
         dict(
             name="ami_id_db_scylla", env="SCT_AMI_ID_DB_SCYLLA", type=str, help="AMS AMI id to use for scylla db node"
@@ -4237,6 +4247,13 @@ class SCTConfiguration(dict):
                 )
                 for param in ("use_capacity_reservation", "use_dedicated_host"):
                     assert not self.get(param), f"aws_placement_group_strategy 'spread' can't be used with {param}"
+        if self.get("aws_db_tenancy") == "dedicated":
+            # AWS rejects dedicated tenancy in a spread group at launch time; a dry run doesn't catch it
+            assert not (self.get("use_placement_group") and self.get("aws_placement_group_strategy") == "spread"), (
+                "aws_db_tenancy 'dedicated' can't be used with aws_placement_group_strategy 'spread'"
+            )
+            for param in ("use_capacity_reservation", "use_dedicated_host"):
+                assert not self.get(param), f"aws_db_tenancy 'dedicated' can't be used with {param}"
 
     def _validate_scylla_d_overrides_files_exists(self):
         if scylla_d_overrides_files := self.get("scylla_d_overrides_files"):

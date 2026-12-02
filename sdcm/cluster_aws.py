@@ -169,6 +169,8 @@ class AWSCluster(cluster.BaseCluster):
         subnet_info = ec2.get_subnet_info(interfaces[0]["SubnetId"])
         region_name_with_az = subnet_info["AvailabilityZone"]
         ec2.add_placement_group_name_param(params, self.placement_group_name)
+        if self.node_type == "scylla-db" and self.params.get("aws_db_tenancy") == "dedicated":
+            params["Placement"] = {**params.get("Placement", {}), "Tenancy": "dedicated"}
         if self.params.get("use_capacity_reservation"):
             ec2.add_capacity_reservation_param(params, region_name_with_az[-1])
         if self.params.get("use_dedicated_host"):

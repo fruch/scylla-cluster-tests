@@ -1,0 +1,12 @@
+# SCT-1750 demo: one unthrottled read step on the i8g job, to see perf_gradual_perf_stat on real hardware.
+# Loads the 20M rows that stress_cmd_r reads (pop 1..20M) instead of the job's 650M, unthrottled.
+prepare_write_cmd: [
+    "cassandra-stress write  cl=ALL n=5000000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=200 -col 'size=FIXED(1024) n=FIXED(1)'  -pop seq=1..5000000",
+    "cassandra-stress write  cl=ALL n=5000000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=200 -col 'size=FIXED(1024) n=FIXED(1)'  -pop seq=5000001..10000000",
+    "cassandra-stress write  cl=ALL n=5000000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=200 -col 'size=FIXED(1024) n=FIXED(1)'  -pop seq=10000001..15000000",
+    "cassandra-stress write  cl=ALL n=5000000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=200 -col 'size=FIXED(1024) n=FIXED(1)'  -pop seq=15000001..20000000"
+]
+
+perf_gradual_throttle_steps: {"read": ['unthrottled']}
+# perf stat measures minute 5 to 6 of the step
+perf_gradual_step_duration: {"read": '15m'}

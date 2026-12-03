@@ -1,0 +1,33 @@
+# minicloud shrink of the predefined-throughput-steps read test, to run perf_gradual_perf_stat
+# (SCT-1750) end to end. Layer it after the i8g job's test_config, with configurations/minicloud.yaml last.
+# Budget: 3 db x 4 GiB + 1 loader x 2 GiB + 1 monitor x 2 GiB + 2 GiB = 18 GiB of host MemAvailable.
+
+# i8g is arm64 and minicloud runs x86_64 guests only; lightweight mode ignores the size
+instance_type_db: 'i4i.4xlarge'
+n_loaders: 1
+
+prepare_write_cmd: [
+    "cassandra-stress write  cl=ALL n=50000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=10 -col 'size=FIXED(1024) n=FIXED(1)'  -pop seq=1..50000",
+    "cassandra-stress write  cl=ALL n=50000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=10 -col 'size=FIXED(1024) n=FIXED(1)'  -pop seq=50001..100000",
+    "cassandra-stress write  cl=ALL n=50000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=10 -col 'size=FIXED(1024) n=FIXED(1)'  -pop seq=100001..150000",
+    "cassandra-stress write  cl=ALL n=50000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=10 -col 'size=FIXED(1024) n=FIXED(1)'  -pop seq=150001..200000"
+]
+
+stress_cmd_cache_warmup: [
+  "cassandra-stress read  cl=ALL n=50000 -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=1..50000",
+  "cassandra-stress read  cl=ALL n=50000 -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=50001..100000",
+  "cassandra-stress read  cl=ALL n=50000 -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=100001..150000",
+  "cassandra-stress read  cl=ALL n=50000 -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=150001..200000"
+]
+
+stress_cmd_r: [
+  "cassandra-stress read no-warmup  cl=QUORUM duration=$duration -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads $throttle' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=1..50000",
+  "cassandra-stress read no-warmup  cl=QUORUM duration=$duration -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads $throttle' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=50001..100000",
+  "cassandra-stress read no-warmup  cl=QUORUM duration=$duration -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads $throttle' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=100001..150000",
+  "cassandra-stress read no-warmup  cl=QUORUM duration=$duration -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads $throttle' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=150001..200000"
+]
+
+# perf stat starts 300 s into a step and runs 60 s, so a step must last over 6 minutes
+perf_gradual_threads: {"read": 10, "write": 10, "mixed": 10, "read_disk_only": 10}
+perf_gradual_throttle_steps: {"read": ['1000', 'unthrottled'], "write": ['unthrottled'], "mixed": ['unthrottled'], "read_disk_only": ['unthrottled']}
+perf_gradual_step_duration: {"read": '7m', "write": None, "mixed": '7m', "read_disk_only": '7m'}

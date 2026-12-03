@@ -1220,6 +1220,34 @@ class SCTConfiguration(dict):
              per-region hourly fee). It doesn't stop DB nodes of the same test from sharing a host.
              Loader and monitor nodes always use 'default'.""",
         ),
+        dict(
+            name="db_coloc_check",
+            env="SCT_DB_COLOC_CHECK",
+            type=str,
+            choices=["off", "report", "abort"],
+            help="""Before the DB nodes are set up, check whether any of them share a physical host: each node
+             in turn loads memory while the others measure their own memory bandwidth (about 30 s per node
+             and cycle, 2 cycles). 'off' (default): no check. 'report': log the result and publish it as an
+             event (WARNING when nodes share a host). 'abort': the same, then stop the test when nodes share a host.""",
+        ),
+        dict(
+            name="db_coloc_check_max_drop",
+            env="SCT_DB_COLOC_CHECK_MAX_DROP",
+            type=float,
+            help="""Bandwidth drop above which two DB nodes count as sharing a host in db_coloc_check, as a fraction.
+             Calibrated on AWS i8g and i9g: same-host pairs drop 0.41-0.45, other pairs 0.01 at most.""",
+        ),
+        dict(
+            name="db_coloc_check_min_baseline",
+            env="SCT_DB_COLOC_CHECK_MIN_BASELINE",
+            type=float,
+            help="""Lowest single-thread memory bandwidth (MB/s) a DB node may measure in db_coloc_check.
+             A slower node makes the event a WARNING, also with 'abort' (it doesn't stop the test): a busy host
+             slows all nodes alike, which the drops between nodes can't show. The check logs each node's
+             dd version. Depends on the instance type and the image's dd: on i9g.4xlarge,
+             Ubuntu 26.04's default dd (uutils) measures 11,900-12,400 and GNU dd on 24.04 16,000-16,800;
+             10000 suits i9g on 26.04. Unset (default): no floor.""",
+        ),
         dict(name="subnet_id", env="SCT_SUBNET_ID", type=str_or_list, help="AWS subnet ids to use"),
         dict(
             name="ami_id_db_scylla", env="SCT_AMI_ID_DB_SCYLLA", type=str, help="AMS AMI id to use for scylla db node"

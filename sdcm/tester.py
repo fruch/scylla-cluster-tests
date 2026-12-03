@@ -97,6 +97,7 @@ from sdcm.cassandra_harry_thread import CassandraHarryThread
 from sdcm.teardown_validators import teardown_validators_list
 from sdcm.tombstone_gc_verification_thread import TombstoneGcVerificationThread
 from sdcm.utils.action_logger import get_action_logger
+from sdcm.utils.coloc_check import ColocCheckError, run_coloc_check
 from sdcm.utils.alternator.consts import NO_LWT_TABLE_NAME
 from sdcm.utils.argus import ReplayOnlyArgusSCTClient, report_scylla_yaml_to_argus
 from sdcm.utils.aws_kms import AwsKms
@@ -911,6 +912,23 @@ class ClusterTester(unittest.TestCase):
             duration = self.test_duration
         return duration * 60 + 600
 
+    def check_db_coloc(self, db_cluster) -> None:
+        """Report DB nodes that share a physical host or run below the bandwidth floor (SCT-1767).
+
+        With db_coloc_check 'abort', a shared host stops the test; a node below the floor only warns.
+        """
+        result = run_coloc_check(
+            db_cluster.nodes,
+            max_drop=self.params.get("db_coloc_check_max_drop"),
+            min_baseline=self.params.get("db_coloc_check_min_baseline") or 0,
+        )
+        shared = result.shared_pairs
+        abort = shared and self.params.get("db_coloc_check") == "abort"
+        severity = Severity.ERROR if abort else Severity.WARNING if shared or result.slow_nodes else Severity.NORMAL
+        InfoEvent(message=result.summary(), severity=severity).publish()
+        if abort:
+            raise ColocCheckError(f"DB nodes share a physical host: {shared}")
+
     @staticmethod
     def legacy_init_nodes(db_cluster):
         db_cluster.set_seeds()
@@ -1178,6 +1196,8 @@ class ClusterTester(unittest.TestCase):
             for db_cluster in self.db_clusters_multitenant:
                 if not (db_cluster and db_cluster.nodes):
                     continue
+                if self.params.get("db_coloc_check") in ("report", "abort"):
+                    self.check_db_coloc(db_cluster)
                 if self.params.get("use_legacy_cluster_init"):
                     self.legacy_init_nodes(db_cluster=db_cluster)
                 else:

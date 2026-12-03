@@ -1,0 +1,121 @@
+# EXPERIMENT ONLY (SCT-1029 Phase 1), not for scheduled jobs: drop before the PR.
+# Multi-process read sweep: 4 latte processes per loader instead of 1.
+# The single-process sweep (build #6, Argus 633b4fc9) peaked at 1.35M ops/s with 8 x 80, against
+# 1.46M for c-s on the same Scylla build. Code reading shows each latte connection sends and reads
+# in batches through one router task, so Scylla shards get bursts. More processes = more sessions
+# and more router tasks per shard, with smaller batches each.
+# round_robin puts command N on loader N mod 4, so 16 commands give 4 processes per loader.
+# Every step keeps 640 requests in flight per loader (4 x threads x concurrency), except step 5.
+# NOTE: ops_rate in result_gradual_increase.log is 4x too high with 16 commands on 4 loaders;
+#       read throughput from Prometheus or the per-command latte results.
+perf_gradual_throttle_steps:
+  read:
+    - {threads: 2, concurrency: 80, connections: 1, rate: 'unthrottled'}
+    - {threads: 4, concurrency: 40, connections: 1, rate: 'unthrottled'}
+    - {threads: 8, concurrency: 20, connections: 1, rate: 'unthrottled'}
+    - {threads: 16, concurrency: 10, connections: 1, rate: 'unthrottled'}
+    - {threads: 4, concurrency: 64, connections: 1, rate: 'unthrottled'}
+
+perf_gradual_step_duration:
+  read: '10m'
+
+stress_cmd_r:
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 1 --end-cycle 1250001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 1250001 --end-cycle 2500001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 2500001 --end-cycle 3750001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 3750001 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 5000001 --end-cycle 6250001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 6250001 --end-cycle 7500001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 7500001 --end-cycle 8750001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 8750001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 10000001 --end-cycle 11250001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 11250001 --end-cycle 12500001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 12500001 --end-cycle 13750001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 13750001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 15000001 --end-cycle 16250001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 16250001 --end-cycle 17500001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 17500001 --end-cycle 18750001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 18750001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+# Same warmup as the single-process sweep (32 x 64 on 4 commands), so both start from the same cache state.
+stress_cmd_cache_warmup:
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn

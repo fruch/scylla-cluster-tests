@@ -1,0 +1,62 @@
+# EXPERIMENT ONLY (SCT-1029 Phase 1), not for scheduled jobs: drop before the PR.
+# Coalescing off, fewer requests in flight. Build #8 (16 x 40, coalescing off) put almost all
+# 2,560 requests into Scylla and the 18-tablet hot shard soaked up 530 of them (c-s: 256), so
+# the other shards starved. c-s keeps about 1,700 in Scylla (about 425 per loader). Step 2
+# matches that; step 4 repeats build #8 step 2 as the control.
+# The dev image is latte 0.55.0-scylladb (0880c237) plus the --write-coalescing option, amd64 (c7i loaders).
+stress_image:
+  latte: 'scylladb/latte:0.55.0-scylladb-nocoalesce-dev'
+
+perf_gradual_throttle_steps:
+  read:
+    - {threads: 16, concurrency: 20, connections: 1, rate: 'unthrottled'}
+    - {threads: 16, concurrency: 27, connections: 1, rate: 'unthrottled'}
+    - {threads: 16, concurrency: 32, connections: 1, rate: 'unthrottled'}
+    - {threads: 16, concurrency: 40, connections: 1, rate: 'unthrottled'}
+
+perf_gradual_step_duration:
+  read: '10m'
+
+# Same as the sweep commands, plus --write-coalescing false. The warmup keeps the default (on),
+# so the cache state matches build #6.
+stress_cmd_r:
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections --write-coalescing false $throttle
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections --write-coalescing false $throttle
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections --write-coalescing false $throttle
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections --write-coalescing false $throttle
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+# The warmup takes the max threads and the max concurrency of all steps (64 x 160 here);
+# fix it at run 1's 32 x 64 so the sweep starts from the same cache state.
+stress_cmd_cache_warmup:
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn

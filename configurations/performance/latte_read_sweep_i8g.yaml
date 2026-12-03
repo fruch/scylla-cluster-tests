@@ -1,0 +1,65 @@
+# EXPERIMENT ONLY (SCT-1029 Phase 1), not for scheduled jobs: drop before the PR.
+# Read sweep of latte --threads x --concurrency x --connections, unthrottled, 10 minutes per step.
+# Stage 1 run 1 (Argus 815d5f3c) did 1.25M ops/s with 32 x 20 per loader while Scylla saw
+# only ~1,100 requests in flight at 0.8 ms and the loaders were ~14 % busy: about 1 ms per
+# request is spent on the client side. c-s does 1.72M on the same cluster type.
+# Steps 1-4 keep 640 in flight per loader and change only how they are spread over threads;
+# steps 5-6 raise the in-flight count with few threads, or spread it over more threads;
+# steps 7-9 repeat two of them with 2 and 4 connections per shard (latte default: 1).
+perf_gradual_throttle_steps:
+  read:
+    - {threads: 32, concurrency: 20, connections: 1, rate: 'unthrottled'}
+    - {threads: 16, concurrency: 40, connections: 1, rate: 'unthrottled'}
+    - {threads: 8, concurrency: 80, connections: 1, rate: 'unthrottled'}
+    - {threads: 4, concurrency: 160, connections: 1, rate: 'unthrottled'}
+    - {threads: 8, concurrency: 128, connections: 1, rate: 'unthrottled'}
+    - {threads: 64, concurrency: 10, connections: 1, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 20, connections: 2, rate: 'unthrottled'}
+    - {threads: 8, concurrency: 80, connections: 2, rate: 'unthrottled'}
+    - {threads: 8, concurrency: 80, connections: 4, rate: 'unthrottled'}
+
+perf_gradual_step_duration:
+  read: '10m'
+
+# Same as the test-case read commands, plus --connections $connections.
+stress_cmd_r:
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+# The warmup takes the max threads and the max concurrency of all steps (64 x 160 here);
+# fix it at run 1's 32 x 64 so the sweep starts from the same cache state.
+stress_cmd_cache_warmup:
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn

@@ -1282,6 +1282,24 @@ Tenancy of the AWS DB nodes. 'default' (default): shared hardware.<br>'dedicated
 **type:** str (appendable)
 
 
+## **db_coloc_check** / SCT_DB_COLOC_CHECK
+
+Before the DB nodes are set up, check whether any of them share a physical host: each node<br>in turn loads memory while the others measure their own memory bandwidth (about 30 s per node<br>and cycle, 2 cycles). 'off' (default): no check. 'report': log the result and publish it as an<br>event (WARNING when nodes share a host). 'abort': the same, then stop the test when nodes share a host.
+
+**default:** off
+
+**type:** str (appendable)
+
+
+## **db_coloc_check_max_drop** / SCT_DB_COLOC_CHECK_MAX_DROP
+
+Bandwidth drop above which two DB nodes count as sharing a host in db_coloc_check, as a fraction.<br>Calibrated on AWS i8g and i9g: same-host pairs drop 0.41-0.45, other pairs 0.01 at most.
+
+**default:** 0.15
+
+**type:** float
+
+
 ## **subnet_id** / SCT_SUBNET_ID
 
 AWS subnet ids to use

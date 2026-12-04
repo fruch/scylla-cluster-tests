@@ -17,7 +17,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel
 
-from sdcm.sct_config.types import Boolean, DictOrStr, SctField, String
+from sdcm.sct_config.types import Boolean, DictOrStr, SctField, String, StringOrList
 
 
 class PerformanceConfigMixin(BaseModel):
@@ -131,6 +131,32 @@ class PerformanceConfigMixin(BaseModel):
         "ratio under min_goodput_ratio fails the run. Keyed by sub-test, with 'default' used for sub-tests not "
         "listed; a sub-test's entry overrides 'default' key by key. Not set: no overload steps. "
         "Example: {'default': {'factors': [1.3, 2], 'min_goodput_ratio': 0.9}}",
+    )
+    perf_noise_slow_threshold: float = SctField(
+        gt=0,
+        lt=1,
+        description="Gradual performance test: a DB node is 'slow' in a step when its mean request rate "
+        "is more than this share below the fastest node's (0.10 = 10%).",
+    )
+    perf_noise_wobble_threshold: float = SctField(
+        gt=0,
+        lt=1,
+        description="Gradual performance test: a DB node 'wobbles' in a step when the standard deviation "
+        "of its request rate over the step is more than this share of its mean (0.03 = 3%).",
+    )
+    perf_noise_stop_after_step: StringOrList = SctField(
+        description="Gradual performance test: workload types (keys of perf_gradual_throttle_steps, e.g. "
+        "['read', 'read_disk_only']) whose test stops, with an error event, after a step whose per-node "
+        "request rate is not clean (a slow or wobbling node). A node that is behind only in the first "
+        "minutes of a step (slow-start) does not stop it. Before the preload, these sub-tests run a "
+        "quick check: 3 minutes of unthrottled writes, then 15 minutes of mixed at the throttled rate "
+        "below its top one, then the keyspace is dropped; a noisy check stops the test. Every step is "
+        "classified and reported whatever this option says.",
+    )
+    perf_gradual_top_step_first: Boolean = SctField(
+        description="Gradual performance test: run the throttled steps of every workload from the highest "
+        "rate down, and the unthrottled steps last. With perf_noise_stop_after_step, a noisy cluster then "
+        "stops after its first step. The step names stay the same.",
     )
     perf_simple_query_extra_command: String = SctField(
         description="Extra command line options to pass to perf_simple_query",

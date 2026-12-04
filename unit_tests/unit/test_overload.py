@@ -45,7 +45,14 @@ def make_test_instance(run_steps, client):
     test_class = gradual_grow_module.PerformanceRegressionPredefinedStepsTest
 
     def run_gradual_step(  # noqa: PLR0913
-        workload, throttle_step_dict, num_threads, step_name, stress_num, num_loaders, stop_test_on_failure=True
+        workload,
+        throttle_step_dict,
+        num_threads,
+        step_name,
+        stress_num,
+        num_loaders,
+        stop_test_on_failure=True,
+        noise_may_stop=True,
     ):
         run_steps.append(
             {
@@ -54,6 +61,7 @@ def make_test_instance(run_steps, client):
                 "threads": num_threads,
                 "cmds": workload.cs_cmd_tmpl,
                 "stop_test_on_failure": stop_test_on_failure,
+                "noise_may_stop": noise_may_stop,
             }
         )
         # Goodput drops as the offered rate grows past the best throughput.
@@ -252,6 +260,8 @@ def test_test_class_runs_a_throttled_step_per_factor(caplog):
     assert all(step["cmds"][1] == WORKLOAD.cs_cmd_tmpl[1] for step in run_steps)
     # A failed operation under overload is expected, not a reason to stop the test.
     assert not any(step["stop_test_on_failure"] for step in run_steps)
+    # Overload is noisy on purpose: its per-node noise is reported, and never stops the test.
+    assert not any(step["noise_may_stop"] for step in run_steps)
     assert [result.goodput_ratio for result in results] == [1.3, 1.0]
     assert [result.failed_ops for result in results] == [650, 1000]
     # The 2x step attempts only half its target: it warns, and still reports.

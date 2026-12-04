@@ -411,6 +411,10 @@ perf_best_throughput_search: {}
 perf_best_throughput_baselines: {}
 perf_dataset_sizing: {}
 perf_overload_steps: {}
+perf_noise_slow_threshold: 0.10
+perf_noise_wobble_threshold: 0.03
+perf_noise_stop_after_step: []
+perf_gradual_top_step_first: false
 
 # XCloud-specific defaults
 xcloud_scaling_config: null

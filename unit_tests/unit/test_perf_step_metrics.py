@@ -569,6 +569,7 @@ def test_run_step_records_the_load_time_without_the_decorator_work(monkeypatch):
         log=MagicMock(),
         run_stress_thread=MagicMock(return_value=SimpleNamespace(hdr_tags=["WRITE-rt"])),
         stress_results_and_failures=MagicMock(return_value=([{"op rate": "1000"}], 0)),
+        _classify_step=MagicMock(return_value="not classified"),
     )
 
     steps_test.PerformanceRegressionPredefinedStepsTest.run_step(
@@ -576,6 +577,8 @@ def test_run_step_records_the_load_time_without_the_decorator_work(monkeypatch):
     )
 
     assert (test._step_load_start, test._step_load_end) == (100.0, 1900.0)
+    # The per-node noise is classified over the same load window
+    test._classify_step.assert_called_once_with(100.0, 1900.0)
 
 
 def test_run_step_records_the_load_end_of_a_failed_load(monkeypatch):

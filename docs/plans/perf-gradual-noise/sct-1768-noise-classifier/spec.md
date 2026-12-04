@@ -10,7 +10,11 @@ After each step, the gradual-throughput test reads the per-node request rate of 
 monitor's Prometheus. A pure classifier names the shape of the step and tags each node. The test
 publishes one event for each step, and adds the noise as columns of the step's own latency row in
 Argus. If the step's workload is in an opt-in
-list and the shape is neither `clean` nor `slow-start`, the test stops and skips the remaining steps. In stage 2, a watcher
+list and the shape is neither `clean` nor `slow-start`, the test stops and skips the remaining steps. With
+`perf_gradual_top_step_first`, the throttled steps run from the highest rate down, so a noisy cluster stops after its
+first step. Before the preload, such a sub-test runs a quick check: 3 minutes of unthrottled writes over the mixed key
+range, 15 minutes of mixed at the throttled rate below its top one, then the keyspace is dropped. A noisy check stops the test before the hours of
+preload. In stage 2, a watcher
 runs the same classifier during the step. On a hit it collects data from the slow node and a
 healthy peer, kills the step's stress threads and ends the test the same way.
 
@@ -138,6 +142,7 @@ Failure behavior:
 | An `instance` IP that is not in the cluster (a node replaced during the step) | Kept under its IP, not dropped |
 | The Argus submit fails | As for any latency row today: the decorator reports it, the event and the stop decision stand |
 | The workload is listed and the shape is neither `clean` nor `slow-start` | ERROR event, the loop ends before the post-step wait, the summary file is still written, teardown follows `post_behavior_*` |
+| A step of the rate search (`perf_best_throughput_search`) or an overload step (`perf_overload_steps`) is noisy | Reported like any step, never stops the test: the search picks its own steps, and overload is noisy on purpose |
 | Stage 2: the data collection fails | Warning in the log, the stress threads are still killed |
 
 ## Contracts
@@ -266,5 +271,7 @@ None
 - The 2-minute trim, the 30 s sample step, the 6-minute slow-start head, minute 8 and the 5-minute live window are constants. They come from the scan and do not change. (spec)
 - Flame graph data is `perf record` of the Scylla process for 30 s, collected as `perf script` output. The graph is drawn offline. (spec)
 - A node that is behind only in the first 6 minutes of the judged window is `slow-start`, and a step whose only noisy nodes are `slow-start` never stops the test. On the unthrottled read step of the 17 runs that are clean up to 1.5M, it turned the 2 runs a person called "slow start" (f994daf2, 73c9b192: one node at about 400K for 3-5 minutes of the window) into `slow-start`, and kept the 15 called "real" `transient`. 6 minutes covers the longest lag seen (about 5.5 minutes). (review)
+- `perf_gradual_top_step_first` (default false, its own option, not tied to the stop) runs the throttled steps of every workload from the highest rate down, and the unthrottled steps last. A separate option, so a job can run top-first with no stop and its results can be compared with the usual order before the default changes. In the 270-run scan, the top throttled step alone was noisy in 12 of the 16 mixed runs with a noisy throttled step, 15 of 18 read and 10 of 14 write. The unthrottled step is a poor first step: it was noisy in 23 read runs and 25 read_disk_only runs where no throttled step was. (review)
+- The quick check runs mixed, the same for every sub-test, at the throttled mixed rate below the top one for 15 minutes. At the top rate (750K) staging build #6 came out `cluster-wide` on all 4 clusters: reactor 95-100% on every node for the whole window, compactions never stopping, no tablet splits. The cluster is saturated there and every node wobbles. 600K was clean in 75 of 77 scanned mixed runs. In 10 sampled mixed runs, the first 15 minutes of the 750K step matched the full step in 7 of 7 noisy runs with no false stop (10 minutes: 6 of 7, 8 minutes: 5 of 7). Unthrottled mixed was noisy in all 10, also in the 3 where 750K was clean. A 5-minute window never classifies: the 2-minute edges leave 1 minute. It is skipped with the `perf_preload_data` stage, so it never drops the data of a reused cluster. `skip_test_stages: {perf_gradual_steps: true}` ends the test after it. (review)
 - Stage 2 can see a slow start: its first window (minutes 3 to 8) overlaps the head, and 73c9b192 would hit there. Either start the live checks at minute 13, or apply the head rule to the step so far. Decide in the stage 2 PR. (open)
 - Split stage 2 into its own flow directory before its PR. (open)

@@ -424,10 +424,11 @@ def test_test_class_fails_a_step_whose_stress_failed_and_searches_lower():
     """A step whose stress command failed, as latte does when its requests time out at an overloading rate, fails
     even with a low P99, and the search goes on below it; the stress failure doesn't stop the test.
     """
-    stop_flags = []
+    stop_flags, noise_stop_flags = [], []
 
     def run_gradual_step(workload, throttle_step_dict, num_threads, step_name, stress_num, num_loaders, **kwargs):
         stop_flags.append(kwargs.get("stop_test_on_failure"))
+        noise_stop_flags.append(kwargs.get("noise_may_stop"))
         rate = int(throttle_step_dict["rate"])
         # Above 500k op/s a latte command exits on timeouts; the results it left before that look fine.
         summary = _step_summary(rate, p99=1.0, throughput=rate)
@@ -446,6 +447,8 @@ def test_test_class_fails_a_step_whose_stress_failed_and_searches_lower():
     ]
     assert search.highest_passing == 400194
     assert stop_flags == [False] * 4
+    # The search decides its own steps: a noisy step is reported, and never stops the test.
+    assert noise_stop_flags == [False] * 4
 
 
 def test_test_class_fails_a_step_whose_stress_failed_without_results():

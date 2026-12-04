@@ -29,7 +29,10 @@ import pytest
 import performance_regression_gradual_grow_throughput as gradual_grow_module
 from argus.client.base import ArgusClientError
 from argus.client.generic_result import Status
-from sdcm.utils.decorators import _find_hdr_tags
+from sdcm.sct_events import Severity
+from sdcm.sct_events.base import add_severity_limit_rules, max_severity
+from sdcm.sct_events.system import PerfStepNoiseEvent
+from sdcm.utils.decorators import _find_argus_columns, _find_hdr_tags
 
 
 def _get_test_table_name(params, stress_cmds):
@@ -335,7 +338,7 @@ def test_check_latency_during_steps_still_processes_collected_results(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def _run_step(queues_hdr_tags, stress_cmds=None, step_params=None, step_duration=None):
+def _run_step(queues_hdr_tags, stress_cmds=None, step_params=None, step_duration=None, classify=None):
     """Call the production run_step with fake stress threads carrying the given hdr_tags."""
     queues = [SimpleNamespace(hdr_tags=list(tags)) for tags in queues_hdr_tags]
     started = iter(queues)
@@ -343,6 +346,7 @@ def _run_step(queues_hdr_tags, stress_cmds=None, step_params=None, step_duration
         log=logging.getLogger(__name__),
         run_stress_thread=lambda **_: next(started),
         stress_results_and_failures=lambda queue: ([{"op rate": "1000"}], 0),
+        _classify_step=classify or (lambda start, end: "no monitor to query"),
     )
     return gradual_grow_module.PerformanceRegressionPredefinedStepsTest.run_step(
         instance,
@@ -350,6 +354,11 @@ def _run_step(queues_hdr_tags, stress_cmds=None, step_params=None, step_duration
         step_params or {},
         step_duration,
     )
+
+
+def without_noise(decorator_input):
+    """What run_step returns for the decorator, without the noise keys, which the noise tests check."""
+    return {key: value for key, value in decorator_input.items() if key not in ("noise", "argus_columns")}
 
 
 @pytest.mark.parametrize(
@@ -367,21 +376,21 @@ def test_run_step_reports_the_tags_of_whatever_stress_tool_ran(queues_hdr_tags, 
     """
     _, decorator_input = _run_step(queues_hdr_tags)
     assert decorator_input.pop("stress_end") > 0
-    assert decorator_input == {"hdr_tags": expected, "failed_commands": 0}
+    assert without_noise(decorator_input) == {"hdr_tags": expected, "failed_commands": 0}
 
 
 def test_run_step_merges_the_tags_of_every_stress_queue():
     """A step running a write and a read command must report both, not just the first queue's."""
     _, decorator_input = _run_step([["WRITE-st"], ["READ-st"]])
     assert decorator_input.pop("stress_end") > 0
-    assert decorator_input == {"hdr_tags": ["WRITE-st", "READ-st"], "failed_commands": 0}
+    assert without_noise(decorator_input) == {"hdr_tags": ["WRITE-st", "READ-st"], "failed_commands": 0}
 
 
 def test_run_step_deduplicates_repeated_tags():
     """Several commands of the same kind (split by -pop range) all report the same tag."""
     _, decorator_input = _run_step([["WRITE-st"], ["WRITE-st"]])
     assert decorator_input.pop("stress_end") > 0
-    assert decorator_input == {"hdr_tags": ["WRITE-st"], "failed_commands": 0}
+    assert without_noise(decorator_input) == {"hdr_tags": ["WRITE-st"], "failed_commands": 0}
 
 
 def test_run_step_reports_when_the_stress_ended(monkeypatch):
@@ -395,13 +404,14 @@ def test_run_step_reports_when_the_stress_ended(monkeypatch):
         log=logging.getLogger(__name__),
         run_stress_thread=lambda **_: SimpleNamespace(hdr_tags=["fn--write"]),
         stress_results_and_failures=lambda queue: (collected.append(queue) or [{"op rate": "1000"}], 0),
+        _classify_step=lambda start, end: "no monitor to query",
     )
     _, decorator_input = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.run_step(
         instance, ["cmd-0", "cmd-1"], {}, None
     )
     assert len(collected) == 2
     # Taken after both commands' results, not before.
-    assert decorator_input == {"hdr_tags": ["fn--write"], "stress_end": 2.0, "failed_commands": 0}
+    assert without_noise(decorator_input) == {"hdr_tags": ["fn--write"], "stress_end": 2.0, "failed_commands": 0}
 
 
 def test_run_step_skips_a_queue_that_carries_no_tags():
@@ -412,12 +422,13 @@ def test_run_step_skips_a_queue_that_carries_no_tags():
         log=logging.getLogger(__name__),
         run_stress_thread=lambda **_: next(started),
         stress_results_and_failures=lambda queue: ([{"op rate": "1000"}], 0),
+        _classify_step=lambda start, end: "no monitor to query",
     )
     _, decorator_input = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.run_step(
         instance, ["cmd-0", "cmd-1", "cmd-2"], {}, None
     )
     assert decorator_input.pop("stress_end") > 0
-    assert decorator_input == {"hdr_tags": ["WRITE-st"], "failed_commands": 0}
+    assert without_noise(decorator_input) == {"hdr_tags": ["WRITE-st"], "failed_commands": 0}
 
 
 @pytest.mark.parametrize("stop_test_on_failure", [True, False])
@@ -433,6 +444,7 @@ def test_run_step_passes_stop_test_on_failure_to_every_stress_command(stop_test_
         log=logging.getLogger(__name__),
         run_stress_thread=run_stress_thread,
         stress_results_and_failures=lambda queue: ([{"op rate": "1000"}], 0),
+        _classify_step=lambda start, end: "no monitor to query",
     )
     gradual_grow_module.PerformanceRegressionPredefinedStepsTest.run_step(
         instance, ["cmd-0", "cmd-1"], {}, None, stop_test_on_failure=stop_test_on_failure
@@ -447,6 +459,7 @@ def test_run_step_counts_the_stress_commands_that_failed():
         log=logging.getLogger(__name__),
         run_stress_thread=lambda **_: SimpleNamespace(hdr_tags=["fn--write"]),
         stress_results_and_failures=lambda queue: ([{"op rate": "1000"}], next(failures)),
+        _classify_step=lambda start, end: "no monitor to query",
     )
     results, decorator_input = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.run_step(
         instance, ["cmd-0", "cmd-1", "cmd-2"], {}, None
@@ -719,3 +732,502 @@ def test_current_throttle_offers_the_whole_rate(rate, num_loaders, expected):
         {"rate": rate}, num_loaders, 1, stress_cmd
     )
     assert throttle == expected
+
+
+def test_run_step_classifies_the_load_window_into_the_latency_row():
+    """The noise covers the load's own window, not the decorator's, and the decorator puts it in the step's row."""
+    windows = []
+    res = _run_step([["READ-st"]], classify=lambda start, end: windows.append((start, end)) or "no monitor to query")
+    [(start, end)] = windows
+    assert 0 < start <= end
+    assert res[1]["noise"] == "no monitor to query"
+    assert _find_argus_columns(res) == gradual_grow_module.noise_argus_columns("no monitor to query")
+
+
+# ---------------------------------------------------------------------------
+# classify_step_noise: the shape of the per-node request-rate noise of a step (SCT-1768)
+# ---------------------------------------------------------------------------
+
+classify = gradual_grow_module.classify_step_noise
+
+
+def flat(rate, n=12):
+    """A constant rate: mean `rate`, cv 0."""
+    return [float(rate)] * n
+
+
+def wobble(rate, amplitude, n=12):
+    """Alternates rate +- amplitude: mean `rate`, cv amplitude/rate."""
+    return [float(rate + (amplitude if i % 2 else -amplitude)) for i in range(n)]
+
+
+def shape_and_tags(rates, slow=0.10, wobble_threshold=0.03):
+    """Classify the rates and return the step's shape and the per-node tags."""
+    noise = classify(rates, slow, wobble_threshold)
+    return noise.shape, noise.tags
+
+
+def test_classify_clean():
+    """Nodes within the gap and wobble thresholds make a clean step."""
+    assert shape_and_tags({"a": flat(500), "b": flat(505), "c": flat(495)}) == (
+        "clean",
+        {"a": "ok", "b": "ok", "c": "ok"},
+    )
+
+
+def test_classify_steady_slow():
+    """One node 25% behind with a flat line: a handicap that lasts the whole step."""
+    assert shape_and_tags({"a": flat(500), "b": flat(500), "c": flat(375)}) == (
+        "steady-slow",
+        {"a": "ok", "b": "ok", "c": "steady-slow"},
+    )
+
+
+def test_classify_transient():
+    """Some nodes wobble (cv 8%), the others are flat."""
+    assert shape_and_tags({"a": flat(500), "b": wobble(500, 40), "c": flat(500)}) == (
+        "transient",
+        {"a": "ok", "b": "wobbly", "c": "ok"},
+    )
+
+
+def test_classify_cluster_wide():
+    """When every node wobbles, the step is cluster-wide."""
+    assert shape_and_tags({"a": wobble(500, 40), "b": wobble(490, 30), "c": wobble(400, 60)}) == (
+        "cluster-wide",
+        {"a": "wobbly", "b": "wobbly", "c": "wobbly-slow"},
+    )
+
+
+def test_classify_wobbly_slow_node_makes_the_step_transient():
+    """One slow node that wobbles makes the step transient."""
+    shape, tags = shape_and_tags({"a": flat(500), "b": flat(500), "c": wobble(400, 36)})
+    assert (shape, tags["c"]) == ("transient", "wobbly-slow")
+
+
+def test_classify_uses_the_thresholds_it_is_given():
+    """The slow and wobble thresholds come from the caller."""
+    rates = {"a": flat(500), "b": flat(500), "c": flat(430)}  # 14% behind
+    assert shape_and_tags(rates, slow=0.30)[0] == "clean"
+    assert shape_and_tags(rates, slow=0.10)[0] == "steady-slow"
+    rates = {"a": flat(500), "b": wobble(500, 20), "c": flat(500)}  # cv 4%
+    assert shape_and_tags(rates, wobble_threshold=0.05)[0] == "clean"
+    assert shape_and_tags(rates, wobble_threshold=0.03)[0] == "transient"
+
+
+def test_classify_a_node_that_served_nothing_is_steady_slow():
+    """A node with a zero rate is steady-slow, not a division error."""
+    shape, tags = shape_and_tags({"a": flat(500), "b": flat(500), "c": flat(0)})
+    assert (shape, tags["c"]) == ("steady-slow", "steady-slow")
+
+
+def test_classify_a_single_node_can_wobble_but_not_be_slow():
+    """A single node has no peer to be slower than, but it can wobble."""
+    assert shape_and_tags({"a": flat(500)})[0] == "clean"
+    assert shape_and_tags({"a": wobble(500, 40)})[0] == "cluster-wide"
+
+
+def slow_start(n=48):
+    """400 for the first 8 samples (4 min), then 600: like f994daf2 and 73c9b192 at unthrottled."""
+    return flat(400, 8) + flat(600, n - 8)
+
+
+def test_classify_slow_start():
+    """A node behind only in the 6-minute head, then level with its peers, is slow-start."""
+    assert shape_and_tags({"a": flat(600, 48), "b": flat(600, 48), "c": slow_start()}) == (
+        "slow-start",
+        {"a": "ok", "b": "ok", "c": "slow-start"},
+    )
+
+
+def test_classify_a_dip_every_node_shares_is_not_slow_start():
+    """When every node starts low together, no node is behind the others: the step is cluster-wide."""
+    assert shape_and_tags({"a": slow_start(), "b": slow_start(), "c": slow_start()})[0] == "cluster-wide"
+
+
+def test_classify_a_node_that_only_wobbles_in_the_head_is_not_slow_start():
+    """A node that wobbles in the head around the others' rate is not behind: it stays wobbly."""
+    shape, tags = shape_and_tags({"a": flat(600, 48), "b": flat(600, 48), "c": wobble(600, 120) + flat(600, 36)})
+    assert (shape, tags["c"]) == ("transient", "wobbly")
+
+
+def test_classify_slow_start_next_to_a_noisy_node():
+    """A slow-start node does not hide a node that wobbles in the tail."""
+    shape, tags = shape_and_tags({"a": flat(600, 48), "b": wobble(600, 48, n=48), "c": slow_start()})
+    assert (shape, tags) == ("transient", {"a": "ok", "b": "wobbly", "c": "slow-start"})
+
+
+def test_classify_a_late_drop_is_not_slow_start():
+    """A node that drops at the end (like 35c77d69) is still behind in the tail."""
+    shape, tags = shape_and_tags({"a": flat(600, 48), "b": flat(600, 48), "c": flat(600, 40) + flat(400, 8)})
+    assert (shape, tags["c"]) == ("transient", "wobbly")
+
+
+def test_classify_no_slow_start_on_a_short_window():
+    """Under 36 samples (an 18-minute window) the head is not split off."""
+    shape, tags = shape_and_tags({"a": flat(600, 28), "b": flat(600, 28), "c": slow_start(n=28)})
+    assert (shape, tags["c"]) == ("transient", "wobbly")
+
+
+@pytest.mark.parametrize(
+    "rates",
+    (
+        pytest.param({}, id="no-nodes"),
+        pytest.param({"a": flat(500), "b": flat(500, n=3)}, id="too-few-samples"),
+        pytest.param({"a": flat(0), "b": flat(0)}, id="no-load-at-all"),
+    ),
+)
+def test_classify_returns_none_without_enough_data(rates):
+    """No nodes, too few samples or no load at all give no classification."""
+    assert classify(rates, 0.10, 0.03) is None
+
+
+def test_classify_reports_spread_and_max_cv():
+    """The result carries the gap of the slowest node and the highest cv."""
+    noise = classify({"a": flat(500), "b": wobble(500, 40), "c": flat(375)}, 0.10, 0.03)
+    assert noise.spread == pytest.approx(0.25)
+    assert noise.max_cv == pytest.approx(0.08)
+    assert noise.describe() == (
+        "a=ok(+0.0% vs fastest, wobble 0.0%) b=wobbly(+0.0% vs fastest, wobble 8.0%) "
+        "c=steady-slow(-25.0% vs fastest, wobble 0.0%)"
+    )
+
+
+def test_noise_argus_columns_name_the_noisy_nodes_and_explain_the_numbers():
+    """The Argus columns list the noisy nodes and give gap and wobble in percent."""
+    noise = classify({"node-1": flat(500), "node-2": wobble(500, 40), "node-3": flat(375)}, 0.10, 0.03)
+    assert gradual_grow_module.noise_argus_columns(noise) == {
+        "noise": ("", "transient"),
+        "noisy nodes": ("", "node-2 wobbly, node-3 steady-slow"),
+        "slowest node gap": ("% below fastest node", 25.0),
+        "worst node wobble": ("% stddev/mean", 8.0),
+    }
+
+
+def test_noise_argus_columns_of_a_step_not_classified():
+    """A step that is not classified puts its reason in 'noisy nodes', and still declares gap and wobble."""
+    assert gradual_grow_module.noise_argus_columns("no monitor to query") == {
+        "noise": ("", "not-classified"),
+        "noisy nodes": ("", "no monitor to query"),
+        "slowest node gap": ("% below fastest node", None),
+        "worst node wobble": ("% stddev/mean", None),
+    }
+
+
+# ---------------------------------------------------------------------------
+# _classify_step and _report_step_noise: query, classify, report, maybe stop
+# ---------------------------------------------------------------------------
+
+
+def _prometheus_entries(rates_by_ip):
+    return [
+        {"metric": {"instance": ip}, "values": [[1000 + 30 * i, str(v)] for i, v in enumerate(rates)]}
+        for ip, rates in rates_by_ip.items()
+    ]
+
+
+def _noise_tester(rates_by_ip=None, stop_after_step=(), query_error=None, prometheus=True):
+    nodes = {f"10.0.0.{i}": SimpleNamespace(name=f"perf-db-node-abc-{i}") for i in (1, 2, 3)}
+
+    def query(query, start, end, scrap_metrics_step=None):
+        if query_error:
+            raise query_error
+        return _prometheus_entries(rates_by_ip)
+
+    instance = SimpleNamespace(
+        log=logging.getLogger(__name__),
+        params={
+            "perf_noise_slow_threshold": 0.10,
+            "perf_noise_wobble_threshold": 0.03,
+            "perf_noise_stop_after_step": list(stop_after_step),
+        },
+        prometheus_db=SimpleNamespace(query=query) if prometheus else None,
+        db_cluster=SimpleNamespace(get_node_by_ip=nodes.get, nodes=list(nodes.values())),
+        test_config=SimpleNamespace(argus_client=lambda: "argus-client"),
+    )
+    instance._query_step_rates = lambda start, end: (
+        gradual_grow_module.PerformanceRegressionPredefinedStepsTest._query_step_rates(instance, start, end)
+    )
+    return instance
+
+
+STEADY_SLOW = {"10.0.0.1": flat(500), "10.0.0.2": flat(500), "10.0.0.3": flat(375)}
+CLEAN = {"10.0.0.1": flat(500), "10.0.0.2": flat(500), "10.0.0.3": flat(495)}
+
+
+def _report(instance, workload="read", step="unthrottled", start=0.0, end=1200.0, may_stop=True):
+    """Classify the window as run_step does, then report it as the step loop does."""
+    test_class = gradual_grow_module.PerformanceRegressionPredefinedStepsTest
+    noise = test_class._classify_step(instance, start, end)
+    with patch.object(gradual_grow_module, "PerfStepNoiseEvent") as event:
+        summary, stop = test_class._report_step_noise(instance, workload, step, noise, may_stop=may_stop)
+    return summary, stop, event, noise
+
+
+def test_report_step_noise_publishes_the_shape():
+    """The reporter publishes one event with the step's shape."""
+    summary, stop, event, _ = _report(_noise_tester(STEADY_SLOW))
+
+    assert not stop
+    assert summary["shape"] == "steady-slow"
+    assert summary["tags"] == {"node-1": "ok", "node-2": "ok", "node-3": "steady-slow"}
+    event.assert_called_once()
+    assert event.call_args.kwargs["shape"] == "steady-slow"
+    assert "node-3=steady-slow(-25.0% vs fastest" in event.call_args.kwargs["message"]
+
+
+def test_report_step_noise_queries_the_trimmed_window():
+    """The query covers the load window with both ends trimmed."""
+    instance = _noise_tester(CLEAN)
+    seen = {}
+    instance.prometheus_db.query = lambda query, start, end, scrap_metrics_step=None: (
+        seen.update(start=start, end=end, step=scrap_metrics_step) or _prometheus_entries(CLEAN)
+    )
+    _report(instance, start=1000.0, end=2800.0)
+    assert seen == {"start": 1120.0, "end": 2680.0, "step": 30}
+
+
+def test_report_step_noise_never_fails_the_test_when_prometheus_does():
+    """A Prometheus error gives a not-classified step, not a test failure."""
+    summary, stop, event, noise = _report(_noise_tester(query_error=ConnectionError("prometheus is down")))
+
+    assert not stop
+    assert summary == {"shape": "not-classified", "reason": "prometheus is down"}
+    assert event.call_args.kwargs["shape"] == "not-classified"
+    assert event.call_args.kwargs["severity"] == gradual_grow_module.Severity.WARNING
+    assert gradual_grow_module.noise_argus_columns(noise)["noisy nodes"] == ("", "prometheus is down")
+
+
+@pytest.mark.parametrize(
+    "instance,end",
+    (
+        pytest.param(_noise_tester(CLEAN, prometheus=False), 1200.0, id="no-monitor"),
+        pytest.param(_noise_tester(CLEAN), 200.0, id="step-too-short"),
+        pytest.param(
+            _noise_tester({"10.0.0.1": flat(500), "10.0.0.2": flat(500), "10.0.0.3": flat(500, n=2)}),
+            1200.0,
+            id="too-few-samples",
+        ),
+    ),
+)
+def test_report_step_noise_reports_a_step_it_cannot_classify(instance, end):
+    """No monitor, a too short step or too few samples give a not-classified step that does not stop."""
+    summary, stop, _, _ = _report(instance, end=end)
+    assert (summary["shape"], stop) == ("not-classified", False)
+
+
+def test_report_step_noise_names_a_node_without_a_rate_series():
+    """A node missing from the answer makes the step not classified, not clean without it."""
+    summary, stop, _, _ = _report(_noise_tester({"10.0.0.1": flat(500), "10.0.0.3": flat(500)}))
+    assert (summary, stop) == ({"shape": "not-classified", "reason": "no rate series for node-2"}, False)
+
+
+def test_report_step_noise_names_an_empty_prometheus_answer():
+    """An empty Prometheus answer is named as the reason."""
+    summary, stop, _, _ = _report(_noise_tester({}))
+    assert (summary, stop) == ({"shape": "not-classified", "reason": "no rate series from Prometheus"}, False)
+
+
+def test_report_step_noise_stops_a_listed_workload_on_a_noisy_step():
+    """A listed workload stops with an ERROR event after a noisy step."""
+    summary, stop, event, _ = _report(_noise_tester(STEADY_SLOW, stop_after_step=["read"]))
+
+    assert stop
+    severities = [call.kwargs.get("severity", gradual_grow_module.Severity.NORMAL) for call in event.call_args_list]
+    assert severities == [gradual_grow_module.Severity.NORMAL, gradual_grow_module.Severity.ERROR]
+
+
+def test_severities_yaml_does_not_cap_the_stop_event():
+    """defaults/severities.yaml lets the stop event stay ERROR."""
+    # severities.yaml is a cap: a lower value turns the ERROR stop event into a NORMAL one.
+    add_severity_limit_rules([])  # load defaults/severities.yaml
+    event = PerfStepNoiseEvent(step="read", shape="steady-slow", message="", severity=Severity.ERROR)
+    event.dont_publish()
+    assert max_severity(event) == Severity.ERROR
+
+
+@pytest.mark.parametrize(
+    "rates,workload",
+    (
+        pytest.param(STEADY_SLOW, "write", id="workload-not-listed"),
+        pytest.param(CLEAN, "read", id="clean-step"),
+        pytest.param(
+            {"10.0.0.1": flat(600, 48), "10.0.0.2": flat(600, 48), "10.0.0.3": slow_start()}, "read", id="slow-start"
+        ),
+    ),
+)
+def test_report_step_noise_does_not_stop(rates, workload):
+    """A clean or slow-start step, or a workload that is not listed, does not stop."""
+    _, stop, event, _ = _report(_noise_tester(rates, stop_after_step=["read"]), workload=workload)
+    assert not stop
+    event.assert_called_once()
+
+
+def test_report_step_noise_does_not_stop_a_step_that_may_not():
+    """A rate-search or overload step of a listed workload reports its noise and never stops the test."""
+    summary, stop, event, _ = _report(_noise_tester(STEADY_SLOW, stop_after_step=["read"]), may_stop=False)
+    assert (summary["shape"], stop) == ("steady-slow", False)
+    event.assert_called_once()
+
+
+# ---------------------------------------------------------------------------
+# run_gradual_increase_load: a stop skips the remaining steps
+# ---------------------------------------------------------------------------
+
+
+def _run_fixed_steps(stop_at, top_step_first=False):
+    """Run the fixed steps 100000, 200000, unthrottled of 'read'; the reporter says stop at step index `stop_at`."""
+    workload = gradual_grow_module.Workload(
+        workload_type="read",
+        cs_cmd_tmpl=["cassandra-stress read $throttle"],
+        cs_cmd_warm_up=None,
+        num_threads=100,
+        throttle_steps=["100000", "200000", "unthrottled"],
+        preload_data=False,
+        drop_keyspace=False,
+        wait_no_compactions=False,
+        step_duration="30m",
+        prepare_schema=False,
+    )
+    ran, reported, saved = [], [], []
+
+    def report(workload_type, step, noise, may_stop):
+        reported.append((workload_type, step, noise, may_stop))
+        return {"shape": "clean"}, len(reported) - 1 == stop_at
+
+    test_class = gradual_grow_module.PerformanceRegressionPredefinedStepsTest
+    instance = SimpleNamespace(
+        log=logging.getLogger(__name__),
+        params={"perf_gradual_top_step_first": top_step_first},
+        prepare_schema=lambda workload: None,
+        run_step=lambda **kwargs: (
+            ran.append(kwargs) or ([], {"hdr_tags": [], "stress_end": 1.0, "noise": "the step's noise"})
+        ),
+        check_latency_during_steps=lambda step: {step: {"step": step}},
+        _report_step_noise=report,
+        step_resource_usage=lambda step: {},
+        _start_perf_stat=lambda step_done: None,
+        save_total_summary_in_file=lambda total_summary, best_step: saved.append(total_summary),
+        rate_search_config=lambda workload_type: None,
+        overload_config=lambda workload_type: None,
+        find_best_step=lambda **kwargs: None,
+        best_step_candidates=test_class.best_step_candidates,
+        _failed_ops=test_class._failed_ops,
+        _operation_time_s=test_class._operation_time_s,
+    )
+    instance.run_gradual_step = lambda **kwargs: test_class.run_gradual_step(instance, **kwargs)
+    instance.get_sequential_throttle_steps = lambda workload: (
+        gradual_grow_module.PerformanceRegressionPredefinedStepsTest.get_sequential_throttle_steps(instance, workload)
+    )
+    instance._step_names = gradual_grow_module.PerformanceRegressionPredefinedStepsTest._step_names
+    instance.update_num_threads_for_steps = (
+        gradual_grow_module.PerformanceRegressionPredefinedStepsTest.update_num_threads_for_steps
+    )
+    instance.current_throttle = gradual_grow_module.PerformanceRegressionPredefinedStepsTest.current_throttle
+    instance._aggregate_ops_rate = gradual_grow_module.PerformanceRegressionPredefinedStepsTest._aggregate_ops_rate
+
+    with patch.object(gradual_grow_module, "latency_calculator_decorator", lambda **_: lambda func: func):
+        gradual_grow_module.PerformanceRegressionPredefinedStepsTest.run_gradual_increase_load(
+            instance, workload, stress_num=1, num_loaders=1, test_name="read test"
+        )
+    (total_summary,) = saved
+    assert len(ran) == len(total_summary)
+    # The fixed steps may stop the test; the rate search and the overload steps pass may_stop=False.
+    assert all(may_stop for *_, may_stop in reported)
+    assert all(entry["noise"] == {"shape": "clean"} for entry in total_summary.values())
+    return list(total_summary)
+
+
+@pytest.mark.parametrize("stop_at,expected_steps", ((None, 3), (0, 1), (1, 2)))
+def test_run_gradual_increase_load_skips_the_steps_after_a_stop(stop_at, expected_steps):
+    """The step loop ends at the step whose reporter says stop."""
+    assert _run_fixed_steps(stop_at) == ["100000", "200000", "unthrottled"][:expected_steps]
+
+
+@pytest.mark.parametrize("stop_at,expected_steps", ((None, 3), (0, 1)))
+def test_run_gradual_increase_load_runs_the_top_throttled_step_first_when_asked(stop_at, expected_steps):
+    """With perf_gradual_top_step_first the throttled steps run from the top rate down, and unthrottled last,
+    so a noisy top step stops the test after one step.
+    """
+    steps = _run_fixed_steps(stop_at, top_step_first=True)
+    assert steps == ["200000", "100000", "unthrottled"][:expected_steps]
+
+
+# ---------------------------------------------------------------------------
+# noise_quick_check: a short mixed load before the preload
+# ---------------------------------------------------------------------------
+
+
+def _quick_check(mixed_cmd, stop=False, rates=("250000", "600000", "750000", "unthrottled")):
+    test_class = gradual_grow_module.PerformanceRegressionPredefinedStepsTest
+    mixed = gradual_grow_module.Workload(
+        workload_type="mixed",
+        cs_cmd_tmpl=[mixed_cmd],
+        cs_cmd_warm_up=["cassandra-stress read warmup"],
+        num_threads=[100, 200, 300, 400][: len(rates)],
+        throttle_steps=list(rates),
+        preload_data=True,
+        drop_keyspace=False,
+        wait_no_compactions=True,
+        step_duration="30m",
+        test_keyspace="keyspace1",
+        test_table="standard1",
+        prepare_schema=False,
+    )
+    calls = []
+    instance = SimpleNamespace(
+        log=logging.getLogger(__name__),
+        params={"perf_gradual_throttle_steps": {"mixed": list(rates)}},
+        _mixed_workload=lambda: mixed,
+        update_num_threads_for_steps=test_class.update_num_threads_for_steps,
+        current_throttle=test_class.current_throttle,
+        prepare_schema=lambda workload: calls.append(("schema", workload.prepare_schema)),
+        run_step=lambda **kwargs: calls.append(("step", kwargs)) or ([], {"noise": "the check's noise"}),
+        drop_keyspace=lambda keyspace_name: calls.append(("drop", keyspace_name)),
+        _report_step_noise=lambda *args: calls.append(("report", args)) or ({}, stop),
+        warmup_params=lambda workload, search: {"threads": 400},
+        warmup_cache=lambda cmds, params: calls.append(("warmup", cmds, params)),
+        wait_no_compactions_running=lambda: calls.append(("compactions",)) or [0],
+    )
+    return test_class.noise_quick_check(instance, "read", num_loaders=4), calls
+
+
+@pytest.mark.parametrize("stop", (True, False))
+def test_noise_quick_check_fills_runs_mixed_below_the_top_rate_and_drops(stop):
+    """The check writes the mixed range, runs mixed at the throttled rate below the top one (the top one
+    saturates the cluster) after a warm-up and the compactions, drops the keyspace, then reports.
+    """
+    mixed_cmd = "cassandra-stress mixed no-warmup duration=$duration -rate 'threads=$threads $throttle'"
+    result, calls = _quick_check(mixed_cmd, stop=stop)
+
+    assert result is stop
+    assert [call[0] for call in calls] == ["schema", "step", "warmup", "compactions", "step", "drop", "report"]
+    assert calls[0] == ("schema", True)
+    fill, check = calls[1][1], calls[4][1]
+    assert fill["stress_cmds"] == [
+        "cassandra-stress write no-warmup duration=$duration -rate 'threads=$threads $throttle'"
+    ]
+    assert (fill["step_params"], fill["step_duration"]) == ({"threads": 200, "throttle": ""}, "3m")
+    assert check["stress_cmds"] == [mixed_cmd]
+    assert (check["step_params"], check["step_duration"]) == ({"threads": 200, "throttle": "fixed=150000/s"}, "15m")
+    assert not fill["stop_test_on_failure"] and not check["stop_test_on_failure"]
+    assert calls[2] == ("warmup", ["cassandra-stress read warmup"], {"threads": 400})
+    assert calls[5] == ("drop", "keyspace1")
+    assert calls[6] == ("report", ("read", "quick-check mixed 600000", "the check's noise"))
+
+
+def test_noise_quick_check_skips_a_mixed_load_that_is_not_cassandra_stress():
+    """The check rewrites a cassandra-stress mixed command; another tool's configuration runs without it."""
+    result, calls = _quick_check("latte run --duration $duration --rate $throttle workload.rn")
+
+    assert result is False
+    assert calls == []
+
+
+def test_noise_quick_check_uses_the_only_throttled_rate():
+    """With one throttled mixed rate there is no lower one: the check runs at it."""
+    _, calls = _quick_check(
+        "cassandra-stress mixed duration=$duration -rate 'threads=$threads $throttle'", rates=("400000", "unthrottled")
+    )
+
+    assert calls[4][1]["step_params"] == {"threads": 100, "throttle": "fixed=100000/s"}

@@ -18,6 +18,7 @@ For the moment, the following test stages can be skipped:
 - data_validation
 - perf_preload_data: false
 - perf_steady_state_calc: false
+- perf_gradual_steps: false (the gradual performance test ends after its noise quick check, before the preload)
 
 ### Configuration
 

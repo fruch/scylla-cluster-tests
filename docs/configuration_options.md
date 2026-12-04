@@ -38,7 +38,7 @@ concerns first, then one page per backend, then one per test type.
 
 ## Groups
 
-567 options across 29 groups.
+571 options across 29 groups.
 
 | Group | Options | What it covers |
 |---|---:|---|
@@ -64,7 +64,7 @@ concerns first, then one page per backend, then one per test type.
 | [Scylla Cloud (xcloud) backend](configuration_options/scylla-cloud-xcloud-backend.md) | 12 | Clusters provisioned through the Scylla Cloud API, including the legacy siren `cloud_*` options. |
 | [Minicloud](configuration_options/minicloud.md) | 26 | Minicloud is an AWS-API-compatible environment rather than a cloud of its own: it runs with the `aws`, `gce` or `azure`... |
 | [Longevity tests](configuration_options/longevity-tests.md) | 14 | Options specific to long-running longevity test scenarios. |
-| [Performance regression tests](configuration_options/performance-regression-tests.md) | 26 | Throughput/latency measurement runs, including gradual-throughput steps and HDR histogram settings. |
+| [Performance regression tests](configuration_options/performance-regression-tests.md) | 30 | Throughput/latency measurement runs, including gradual-throughput steps and HDR histogram settings. |
 | [Upgrade tests](configuration_options/upgrade-tests.md) | 20 | Rolling upgrade and rollback scenarios: target versions and the load applied across the upgrade. |
 | [Grow cluster tests](configuration_options/grow-cluster-tests.md) | 2 | Scaling the cluster up and down during a test. |
 | [Refresh (sstable loading) tests](configuration_options/refresh-sstable-loading-tests.md) | 3 | Loading pre-built SSTables into a running cluster via nodetool refresh. |
@@ -442,7 +442,11 @@ concerns first, then one page per backend, then one per test type.
 | [`perf_gradual_step_duration`](configuration_options/performance-regression-tests.md#perf_gradual_step_duration) | `SCT_PERF_GRADUAL_STEP_DURATION` | [Performance regression tests](configuration_options/performance-regression-tests.md) |
 | [`perf_gradual_threads`](configuration_options/performance-regression-tests.md#perf_gradual_threads) | `SCT_PERF_GRADUAL_THREADS` | [Performance regression tests](configuration_options/performance-regression-tests.md) |
 | [`perf_gradual_throttle_steps`](configuration_options/performance-regression-tests.md#perf_gradual_throttle_steps) | `SCT_PERF_GRADUAL_THROTTLE_STEPS` | [Performance regression tests](configuration_options/performance-regression-tests.md) |
+| [`perf_gradual_top_step_first`](configuration_options/performance-regression-tests.md#perf_gradual_top_step_first) | `SCT_PERF_GRADUAL_TOP_STEP_FIRST` | [Performance regression tests](configuration_options/performance-regression-tests.md) |
 | [`perf_gradual_write_preload_data`](configuration_options/performance-regression-tests.md#perf_gradual_write_preload_data) | `SCT_PERF_GRADUAL_WRITE_PRELOAD_DATA` | [Performance regression tests](configuration_options/performance-regression-tests.md) |
+| [`perf_noise_slow_threshold`](configuration_options/performance-regression-tests.md#perf_noise_slow_threshold) | `SCT_PERF_NOISE_SLOW_THRESHOLD` | [Performance regression tests](configuration_options/performance-regression-tests.md) |
+| [`perf_noise_stop_after_step`](configuration_options/performance-regression-tests.md#perf_noise_stop_after_step) | `SCT_PERF_NOISE_STOP_AFTER_STEP` | [Performance regression tests](configuration_options/performance-regression-tests.md) |
+| [`perf_noise_wobble_threshold`](configuration_options/performance-regression-tests.md#perf_noise_wobble_threshold) | `SCT_PERF_NOISE_WOBBLE_THRESHOLD` | [Performance regression tests](configuration_options/performance-regression-tests.md) |
 | [`perf_overload_steps`](configuration_options/performance-regression-tests.md#perf_overload_steps) | `SCT_PERF_OVERLOAD_STEPS` | [Performance regression tests](configuration_options/performance-regression-tests.md) |
 | [`perf_simple_query_extra_command`](configuration_options/performance-regression-tests.md#perf_simple_query_extra_command) | `SCT_PERF_SIMPLE_QUERY_EXTRA_COMMAND` | [Performance regression tests](configuration_options/performance-regression-tests.md) |
 | [`perf_steps_metrics_warmup_sec`](configuration_options/performance-regression-tests.md#perf_steps_metrics_warmup_sec) | `SCT_PERF_STEPS_METRICS_WARMUP_SEC` | [Performance regression tests](configuration_options/performance-regression-tests.md) |

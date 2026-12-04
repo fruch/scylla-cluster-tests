@@ -245,6 +245,7 @@ def test_only_a_rate_search_sends_the_best_throughput_row(searched, monkeypatch)
     search = SimpleNamespace(stop_kind="narrowed", min_rate=1000, max_rate=60000) if searched else None
     workload = SimpleNamespace(workload_type="read", cs_cmd_warm_up=None, throttle_steps=[], num_threads=[])
     instance = SimpleNamespace(
+        params={},
         update_num_threads_for_steps=lambda workload: workload,
         rate_search_config=lambda workload_type: (
             SimpleNamespace(min_sent_ratio=0.98, max_busiest_shard_util_pct=None, baseline_per_shard=None)

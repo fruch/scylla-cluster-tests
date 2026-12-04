@@ -5,7 +5,7 @@
 Throughput/latency measurement runs, including gradual-throughput steps and HDR histogram
 settings.
 
-**26 options.**
+**30 options.**
 
 
 <a id="max_deviation"></a>
@@ -160,6 +160,50 @@ Goodput under overload, run after the gradual performance test found its best th
 **default:** {}
 
 **type:** dict | YAML/JSON string → dict
+
+
+<a id="perf_noise_slow_threshold"></a>
+
+## **perf_noise_slow_threshold** / SCT_PERF_NOISE_SLOW_THRESHOLD
+
+Gradual performance test: a DB node is 'slow' in a step when its mean request rate is more than this share below the fastest node's (0.10 = 10%).
+
+**default:** 0.1
+
+**type:** float
+
+
+<a id="perf_noise_wobble_threshold"></a>
+
+## **perf_noise_wobble_threshold** / SCT_PERF_NOISE_WOBBLE_THRESHOLD
+
+Gradual performance test: a DB node 'wobbles' in a step when the standard deviation of its request rate over the step is more than this share of its mean (0.03 = 3%).
+
+**default:** 0.03
+
+**type:** float
+
+
+<a id="perf_noise_stop_after_step"></a>
+
+## **perf_noise_stop_after_step** / SCT_PERF_NOISE_STOP_AFTER_STEP
+
+Gradual performance test: workload types (keys of [`perf_gradual_throttle_steps`](#perf_gradual_throttle_steps), e.g. ['read', 'read_disk_only']) whose test stops, with an error event, after a step whose per-node request rate is not clean (a slow or wobbling node). A node that is behind only in the first minutes of a step (slow-start) does not stop it. Before the preload, these sub-tests run a quick check: 3 minutes of unthrottled writes, then 15 minutes of mixed at the throttled rate below its top one, then the keyspace is dropped; a noisy check stops the test. Every step is classified and reported whatever this option says.
+
+**default:** []
+
+**type:** str | list[str] → list[str] (appendable)
+
+
+<a id="perf_gradual_top_step_first"></a>
+
+## **perf_gradual_top_step_first** / SCT_PERF_GRADUAL_TOP_STEP_FIRST
+
+Gradual performance test: run the throttled steps of every workload from the highest rate down, and the unthrottled steps last. With [`perf_noise_stop_after_step`](#perf_noise_stop_after_step), a noisy cluster then stops after its first step. The step names stay the same.
+
+**default:** False
+
+**type:** bool
 
 
 <a id="perf_simple_query_extra_command"></a>

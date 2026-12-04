@@ -21,6 +21,7 @@ import yaml
 from argus.client.generic_result import Cell, ColumnMetadata, ResultType, Status
 from sdcm.argus_results import (
     LatencyCalculatorMixedResult,
+    LatencyCalculatorReadResult,
     LatencyCalculatorWriteResult,
     ReactorStallStatsResult,
     send_iotune_results_to_argus,
@@ -207,6 +208,123 @@ def test_send_result_to_argus_puts_the_extra_values_in_the_one_row_of_a_mixed_cy
     table = latency_table_of(argus_mock, "mixed - 300000 - latencies")
     assert {cell.row for cell in table.results} == {"Cycle #1"}
     assert [cell.value for cell in table.results if cell.column == "DB CPU max"] == [97.0]
+
+
+NOISE_COLUMNS = {
+    "noise": ("", "transient"),
+    "slowest node gap": ("% below fastest node", 6.2),
+}
+
+
+def test_send_result_to_argus_adds_the_noise_columns_to_the_step_row():
+    """The per-node noise of a gradual step lands in the step's own latency row, with its units."""
+    argus_mock = MagicMock()
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 1800,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {"READ--READ-rt": {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100}},
+        "argus_columns": NOISE_COLUMNS,
+    }
+    send_result_to_argus(
+        argus_client=argus_mock, workload="read", name="500000", description="", cycle=1, result=result
+    )
+
+    table = latency_table_of(argus_mock, "read - 500000 - latencies")
+    assert {(c.column, c.value) for c in table.results if c.column in NOISE_COLUMNS} == {
+        ("noise", "transient"),
+        ("slowest node gap", 6.2),
+    }
+    assert {c.row for c in table.results} == {"Cycle #1"}
+    units = {column.name: (column.unit, column.type) for column in table.columns}
+    assert units["noise"] == ("", ResultType.TEXT)
+    assert units["slowest node gap"] == ("% below fastest node", ResultType.FLOAT)
+
+
+def test_send_result_to_argus_adds_the_noise_columns_to_the_summary_of_many_tags():
+    """With several HDR tags, the noise columns go into the summary row."""
+    argus_mock = MagicMock()
+    hdr_data = {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100}
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 60,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {f"READ--fn--read_{i}": dict(hdr_data) for i in range(3)},
+        "argus_columns": NOISE_COLUMNS,
+    }
+    send_result_to_argus(argus_client=argus_mock, workload="read", name="test", description="", cycle=1, result=result)
+
+    summary = latency_table_of(argus_mock, "read - test - Summary latencies")
+    assert {(c.column, c.row) for c in summary.results if c.column in NOISE_COLUMNS} == {
+        ("noise", "Cycle #1 (Summary of all HDR tags)"),
+        ("slowest node gap", "Cycle #1 (Summary of all HDR tags)"),
+    }
+
+
+def test_send_result_to_argus_declares_a_noise_column_without_a_value():
+    """A not-classified step still declares gap and wobble (FLOAT), so Argus keeps them for earlier runs; no cell."""
+    argus_mock = MagicMock()
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 1800,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {"READ--READ-rt": {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100}},
+        "argus_columns": {"noise": ("", "not-classified"), "slowest node gap": ("% below fastest node", None)},
+    }
+    send_result_to_argus(
+        argus_client=argus_mock, workload="read", name="500000", description="", cycle=1, result=result
+    )
+
+    table = latency_table_of(argus_mock, "read - 500000 - latencies")
+    units = {column.name: (column.unit, column.type) for column in table.columns}
+    assert units["slowest node gap"] == ("% below fastest node", ResultType.FLOAT)
+    assert "slowest node gap" not in {c.column for c in table.results}
+    assert ("noise", "not-classified") in {(c.column, c.value) for c in table.results}
+
+
+def test_send_result_to_argus_keeps_the_table_columns_without_noise_columns():
+    """Without noise or extra columns, the row has only the table's own columns."""
+    argus_mock = MagicMock()
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 60,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {"READ--READ-rt": {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100}},
+    }
+    send_result_to_argus(argus_client=argus_mock, workload="read", name="test", description="", cycle=1, result=result)
+
+    assert latency_table_of(argus_mock, "read - test - latencies").columns == LatencyCalculatorReadResult.Meta.Columns
+
+
+def test_send_result_to_argus_has_the_extra_and_the_noise_columns_together():
+    """A gradual step reports its resource usage and its noise: both in its latency row, the noise also in the summary."""
+    argus_mock = MagicMock()
+    hdr_data = {"percentile_90": 1.0, "percentile_99": 2.0, "throughput": 100}
+    result = {
+        "screenshots": [],
+        "duration_in_sec": 60,
+        "reactor_stalls_stats": {},
+        "hdr_summary": {f"READ--fn--read_{i}": dict(hdr_data) for i in range(3)},
+        "argus_columns": NOISE_COLUMNS,
+    }
+    extra_columns = [ColumnMetadata(name="DB CPU max", unit="%", type=ResultType.FLOAT)]
+
+    send_result_to_argus(
+        argus_client=argus_mock,
+        workload="read",
+        name="500000",
+        description="",
+        cycle=1,
+        result=result,
+        extra_columns=extra_columns,
+        extra_results={"DB CPU max": 97.0},
+    )
+
+    table = latency_table_of(argus_mock, "read - 500000 - latencies")
+    assert [column.name for column in table.columns][-3:] == ["DB CPU max", "noise", "slowest node gap"]
+    summary = latency_table_of(argus_mock, "read - 500000 - Summary latencies")
+    assert "DB CPU max" not in {column.name for column in summary.columns}
+    assert {c.column for c in summary.results} >= set(NOISE_COLUMNS)
 
 
 @pytest.mark.parametrize("run", [{}, {"test_id": None}], ids=["no-run-registered", "empty-test-id"])

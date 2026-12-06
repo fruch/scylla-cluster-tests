@@ -383,6 +383,7 @@ concerns first, then one page per backend, then one per test type.
 | [`minicloud_lightweight_vcpus_loader`](configuration_options/minicloud.md#minicloud_lightweight_vcpus_loader) | `SCT_MINICLOUD_LIGHTWEIGHT_VCPUS_LOADER` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_lightweight_vcpus_monitor`](configuration_options/minicloud.md#minicloud_lightweight_vcpus_monitor) | `SCT_MINICLOUD_LIGHTWEIGHT_VCPUS_MONITOR` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_lock_guest_memory`](configuration_options/minicloud.md#minicloud_lock_guest_memory) | `SCT_MINICLOUD_LOCK_GUEST_MEMORY` | [Minicloud](configuration_options/minicloud.md) |
+| [`minicloud_own_netns`](configuration_options/minicloud.md#minicloud_own_netns) | `SCT_MINICLOUD_OWN_NETNS` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_regions`](configuration_options/minicloud.md#minicloud_regions) | `SCT_MINICLOUD_REGIONS` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_s3_passthrough_buckets`](configuration_options/minicloud.md#minicloud_s3_passthrough_buckets) | `SCT_MINICLOUD_S3_PASSTHROUGH_BUCKETS` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_scylla_overcommitted_cpu`](configuration_options/minicloud.md#minicloud_scylla_overcommitted_cpu) | `SCT_MINICLOUD_SCYLLA_OVERCOMMITTED_CPU` | [Minicloud](configuration_options/minicloud.md) |

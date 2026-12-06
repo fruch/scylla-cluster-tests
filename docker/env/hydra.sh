@@ -398,10 +398,19 @@ function run_in_docker () {
         )
     fi
 
+    # HYDRA_NETWORK=container:<name> runs SCT inside another container's network namespace, e.g. a
+    # minicloud with minicloud_own_netns whose guests are reachable only from there. docker refuses
+    # --hostname and --add-host together with a container: network, so both are dropped then.
+    local network_args=(-h "${HOST_NAME:0:64}" --net=host ${DOCKER_ADD_HOST_ARGS[@]})
+    if [[ -n "${HYDRA_NETWORK}" && "${HYDRA_NETWORK}" != "host" ]]; then
+        # SCT reads HYDRA_NETWORK: it must not restart the minicloud whose namespace it runs in
+        network_args=(--net="${HYDRA_NETWORK}" -e HYDRA_NETWORK="${HYDRA_NETWORK}")
+    fi
+
     echo "Going to run '${CMD_TO_RUN}'..."
     $([[ -n "$HYDRA_DRY_RUN" ]] && echo echo) \
     $tool ${REMOTE_DOCKER_HOST} run --rm ${TTY_STDIN} --privileged \
-        -h "${HOST_NAME:0:64}" \
+        "${network_args[@]}" \
         -v "${SCT_DIR}:${SCT_DIR}" \
         -v /tmp:/tmp \
         -v /var/tmp:/var/tmp \
@@ -421,7 +430,6 @@ function run_in_docker () {
         -v /etc/sudoers.d/:/etc/sudoers.d:ro \
         -v /etc/shadow:/etc/shadow:ro \
         ${DOCKER_GROUP_ARGS[@]} \
-        ${DOCKER_ADD_HOST_ARGS[@]} \
         ${docker_common_args[@]} \
         ${SCT_OPTIONS} \
         ${PYTEST_OPTIONS} \
@@ -432,7 +440,6 @@ function run_in_docker () {
         --env CHANGE_TARGET \
         --env PYTHONFAULTHANDLER=yes \
         --env TERM \
-        --net=host \
         --ulimit core=-1 \
         --ulimit nofile=65536:65536 \
         -v /var/lib/systemd/coredump:/var/lib/systemd/coredump \

@@ -227,6 +227,17 @@ Keep guest RAM from being swapped out on the host. On: Scylla keeps its own --lo
 **type:** bool
 
 
+<a id="minicloud_own_netns"></a>
+
+## **minicloud_own_netns** / SCT_MINICLOUD_OWN_NETNS
+
+Run the minicloud container in its own network namespace instead of the host's. Its TUN, guest routes and NAT are then private to it, so several runs can share one host, each with its own [`minicloud_container_name`](#minicloud_container_name) and endpoint port. The guests are reachable only from inside that namespace: run SCT through hydra with HYDRA_NETWORK=container:<name>. SCT starts minicloud with --setup-netns, which needs a minicloud image that has that flag (scylladb/minicloud#472)
+
+**default:** False
+
+**type:** bool
+
+
 <a id="minicloud_regions"></a>
 
 ## **minicloud_regions** / SCT_MINICLOUD_REGIONS

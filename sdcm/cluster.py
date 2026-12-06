@@ -4140,9 +4140,14 @@ class BaseNode(AutoSshContainerMixin):
                     raise
 
     def node_health_events(self) -> Iterator[ClusterHealthValidatorEvent]:
-        nodes_status = self.get_nodes_status()
-        peers_details = self.get_peers_info() or {}
-        gossip_info = self.get_gossip_info() or {}
+        # A node under an active nemesis is expected to be down or out of step: leave it out of what this node
+        # reports, from all three views at once, so the validators don't flag it as missing from one of them.
+        def without_nemesis_targets(info: dict) -> dict:
+            return {node: value for node, value in info.items() if not node.running_nemesis}
+
+        nodes_status = without_nemesis_targets(self.get_nodes_status())
+        peers_details = without_nemesis_targets(self.get_peers_info() or {})
+        gossip_info = without_nemesis_targets(self.get_gossip_info() or {})
         group0_members = self.raft.get_group0_members()
         tokenring_members = self.get_token_ring_members()
 
@@ -6711,11 +6716,14 @@ class BaseScyllaCluster:
             return
 
         with ClusterHealthValidatorEvent() as chc_event:
-            # Don't run health check in case parallel nemesis.
-            # TODO: find how to recognize, that nemesis on the node is running
-            if self.nemesis_count == 1:
-                node_for_timeout = next((n for n in self.nodes if not n.running_nemesis), self.nodes[0])
-                with adaptive_timeout(Operations.HEALTHCHECK, node=node_for_timeout, timeout=len(self.nodes) * 30):
+            # A node under an active nemesis (of this runner or a parallel one) is expected to be disrupted:
+            # don't check it now, the first gate after its nemesis releases it checks it again.
+            # The other nodes don't report it either, see BaseNode.node_health_events().
+            nodes = [node for node in self.nodes if not node.running_nemesis]
+            if excluded := [node.name for node in self.nodes if node.running_nemesis]:
+                self.log.info("Health check skips the nodes under nemesis: %s", ", ".join(excluded))
+            if nodes:
+                with adaptive_timeout(Operations.HEALTHCHECK, node=nodes[0], timeout=len(nodes) * 30):
                     # Parallel health check execution
                     parallel_workers = self.params.get("cluster_health_check_parallel_workers")
                     # Ensure at least 1 worker. Values above 10 are not recommended:
@@ -6723,20 +6731,20 @@ class BaseScyllaCluster:
                     # and testing shows diminishing returns beyond 10 workers.
                     parallel_workers = max(1, parallel_workers)
 
-                    if parallel_workers == 1 or len(self.nodes) == 1:
+                    if parallel_workers == 1 or len(nodes) == 1:
                         # Sequential execution for single worker or single node
-                        for node in self.nodes:
+                        for node in nodes:
                             node.check_node_health()
                     else:
                         # Parallel execution
                         self.log.debug(
                             "Running health checks on %d nodes with %d parallel workers",
-                            len(self.nodes),
+                            len(nodes),
                             parallel_workers,
                         )
                         failed_nodes = []
                         with ThreadPoolExecutor(max_workers=parallel_workers) as executor:
-                            futures = {executor.submit(node.check_node_health): node for node in self.nodes}
+                            futures = {executor.submit(node.check_node_health): node for node in nodes}
                             for future in as_completed(futures):
                                 node = futures[future]
                                 try:
@@ -6762,8 +6770,7 @@ class BaseScyllaCluster:
                                 f"Health check failed on {len(failed_nodes)} node(s): {names}"
                             ) from failed_nodes[0][1]
             else:
-                chc_event.message = "Test runs with parallel nemesis. Nodes health checks are disabled."
-                return
+                self.log.warning("All nodes are under nemesis, no node health was checked")
 
             self.check_nodes_running_nemesis_count()
             if partitions_attrs := self.test_config.tester_obj().partitions_attrs:

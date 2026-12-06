@@ -174,15 +174,38 @@ def test_health_check_disabled(mock_event_cls, mock_timeout, cluster_instance, s
 
 @patch("sdcm.cluster.adaptive_timeout")
 @patch("sdcm.cluster.ClusterHealthValidatorEvent")
-def test_parallel_nemesis_skips_health_check(mock_event_cls, mock_timeout, cluster_instance, setup_params):
-    """When nemesis_count > 1, health checks are skipped."""
+def test_parallel_nemesis_checks_only_nodes_not_under_nemesis(
+    mock_event_cls, mock_timeout, cluster_instance, setup_params
+):
+    """With 2 nemeses running, the gate checks the other nodes, then the nemesis count and the partitions."""
     setup_params(parallel_workers=5)
     cluster_instance.nemesis_count = 2
+    cluster_instance.nodes[1].running_nemesis = "disrupt_stop_start_scylla_server"
+    cluster_instance.nodes[3].running_nemesis = "disrupt_kill_scylla"
+    partitions_attrs = cluster_instance.test_config.tester_obj.return_value.partitions_attrs = MagicMock()
+
+    cluster_instance.check_cluster_health()
+
+    checked = {node.name for node in cluster_instance.nodes if node.check_node_health.called}
+    assert checked == {"node-0", "node-2", "node-4"}
+    cluster_instance.check_nodes_running_nemesis_count.assert_called_once_with()
+    partitions_attrs.validate_rows_per_partitions.assert_called_once_with()
+
+
+@patch("sdcm.cluster.adaptive_timeout")
+@patch("sdcm.cluster.ClusterHealthValidatorEvent")
+def test_all_nodes_under_nemesis_checks_no_node(mock_event_cls, mock_timeout, cluster_instance, setup_params):
+    """With every node under nemesis no node is checked, and the nemesis count is still checked."""
+    setup_params(parallel_workers=5)
+    for node in cluster_instance.nodes:
+        node.running_nemesis = "disrupt_rolling_restart_cluster"
 
     cluster_instance.check_cluster_health()
 
     for node in cluster_instance.nodes:
         node.check_node_health.assert_not_called()
+    mock_timeout.assert_not_called()
+    cluster_instance.check_nodes_running_nemesis_count.assert_called_once_with()
 
 
 @pytest.mark.parametrize(

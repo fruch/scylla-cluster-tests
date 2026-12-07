@@ -1,0 +1,55 @@
+# EXPERIMENT ONLY (SCT-1029 Phase 1), not for scheduled jobs: drop before the PR.
+# Does latte reach c-s's 1.53M QUORUM reads once it sends enough requests? Build #10 (32 x 20 per
+# loader, coalescing on) did 1.26M at 29.1 us of Scylla CPU per request with 37 of ~45 cores busy;
+# c-s did 1.53M at 29.4 us with all cores busy. Raise requests in flight per loader, released latte
+# image, write coalescing at the driver default (on). Prediction: ~1.5M at 100 % shard load.
+perf_gradual_throttle_steps:
+  read:
+    - {threads: 32, concurrency: 20, connections: 1, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 30, connections: 1, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 40, connections: 1, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 60, connections: 1, rate: 'unthrottled'}
+
+perf_gradual_step_duration:
+  read: '10m'
+
+stress_cmd_r:
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+# Fixed warmup, as in the earlier experiment runs, so the cache state matches them.
+stress_cmd_cache_warmup:
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn

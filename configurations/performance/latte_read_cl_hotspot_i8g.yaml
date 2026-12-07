@@ -1,0 +1,57 @@
+# EXPERIMENT ONLY (SCT-1029 Phase 1), not for scheduled jobs: drop before the PR.
+# Is the i8g hot shard a QUORUM second-replica hot spot? On the local 3-node bench one shard served
+# 3-4x the remote replica reads of the others at QUORUM (even tablets, even CQL requests), and the
+# skew was gone at CL=ONE (+50 % ops/s). Alternate QUORUM and ONE on one cluster, same load (run 1's
+# 32 x 20 per loader), released latte image, and compare per shard:
+# scylla_storage_proxy_replica_reads, CQL requests, sl:default queued reads, reactor utilization.
+# Each step key replaces $<key> in the command, so "cl" picks the read consistency of the step.
+perf_gradual_throttle_steps:
+  read:
+    - {threads: 32, concurrency: 20, connections: 1, cl: QUORUM, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 20, connections: 1, cl: ONE, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 20, connections: 1, cl: QUORUM, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 20, connections: 1, cl: ONE, rate: 'unthrottled'}
+
+perf_gradual_step_duration:
+  read: '10m'
+
+stress_cmd_r:
+  - >-
+    latte run --function read --consistency $cl --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency $cl --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency $cl --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency $cl --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+# Fixed warmup, as in the earlier experiment runs, so the cache state matches them.
+stress_cmd_cache_warmup:
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn

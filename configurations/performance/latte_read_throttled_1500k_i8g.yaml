@@ -1,0 +1,52 @@
+# EXPERIMENT ONLY (SCT-1029 Phase 1), not for scheduled jobs: drop before the PR.
+# Can latte hold c-s's 1.5M QUORUM reads when it is rate-limited instead of a closed loop?
+# c-s's 1.5M throttled step (run 1ea44881) held 1.50M with all 45 cores busy. Unthrottled latte
+# peaked at 1.37M (build #12). One 30-minute step, as long as the c-s steps, with 32 x 60 slots
+# per loader so the rate, not the slots, sets the pace. Coalescing on, released image.
+perf_gradual_throttle_steps:
+  read:
+    - {threads: 32, concurrency: 60, connections: 1, rate: '1500000'}
+
+perf_gradual_step_duration:
+  read: '30m'
+
+stress_cmd_r:
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency --connections $connections $throttle
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+# Fixed warmup, as in the earlier experiment runs, so the cache state matches them.
+stress_cmd_cache_warmup:
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads 32 --concurrency 64
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn

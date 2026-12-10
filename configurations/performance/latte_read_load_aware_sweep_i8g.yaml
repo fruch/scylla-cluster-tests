@@ -1,0 +1,56 @@
+# EXPERIMENT ONLY (SCT-1029 Phase 1): drop before the PR.
+# Unthrottled-only sweep of the latte#255 options, 20 minutes per step, on the same Scylla
+# build as build #14 and c-s run 1ea44881 (1.53M).
+# Build #14 (least-in-flight, event interval 8, 32 x 20): 1.40M, P99 3.2 ms, 42 of 45 cores busy.
+# Valerii tried event intervals 1, 8 and 61 only (on 2026.4.0); the value is not settled.
+# Step names come out as unthrottled_1 .. unthrottled_7, in this order.
+stress_image:
+  latte: scylladb/hydra-loaders:debug-latte-0.60.0-scylladb-load-aware
+
+perf_gradual_throttle_steps:
+  read:
+    # 1-5. Event interval sweep at the build #14 point (2,560 requests in flight in total).
+    #      8 is the control and must reproduce ~1.40M. 2 and 4 sit between Valerii's 1 (no gain,
+    #      a third more loader CPU) and 8. 16 and 32 sit between 8 and the Tokio default 61.
+    - {threads: 32, concurrency: 20, evint: 8, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 20, evint: 2, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 20, evint: 4, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 20, evint: 16, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 20, evint: 32, rate: 'unthrottled'}
+    # 6-7. More in flight (3,072 / 3,584) at interval 8. On this build 3 cores stay idle and the
+    #      busiest shard queues at most 38 reads, so there is room that 2026.4.0 did not have.
+    - {threads: 32, concurrency: 24, evint: 8, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 28, evint: 8, rate: 'unthrottled'}
+
+perf_gradual_step_duration:
+  read: '20m'
+
+stress_cmd_r:
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval $evint
+    --start-cycle 1 --end-cycle 5000001
+    -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval $evint
+    --start-cycle 5000001 --end-cycle 10000001
+    -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval $evint
+    --start-cycle 10000001 --end-cycle 15000001
+    -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval $evint
+    --start-cycle 15000001 --end-cycle 20000001
+    -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn

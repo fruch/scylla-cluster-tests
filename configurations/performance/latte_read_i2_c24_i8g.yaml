@@ -1,0 +1,44 @@
+# EXPERIMENT ONLY (SCT-1029 Phase 1): drop before the PR.
+# Build #15 sweep: event interval 2 at 32 x 20 gave 1.51M, interval 8 at 32 x 24 gave 1.49M
+# (c-s 1.53M on the same build). Combine both, 3 repeats to see the run-to-run spread.
+stress_image:
+  latte: scylladb/hydra-loaders:debug-latte-0.60.0-scylladb-load-aware
+
+perf_gradual_throttle_steps:
+  read:
+    - {threads: 32, concurrency: 24, evint: 2, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 24, evint: 2, rate: 'unthrottled'}
+    - {threads: 32, concurrency: 24, evint: 2, rate: 'unthrottled'}
+
+perf_gradual_step_duration:
+  read: '20m'
+
+stress_cmd_r:
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval $evint
+    --start-cycle 1 --end-cycle 5000001
+    -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval $evint
+    --start-cycle 5000001 --end-cycle 10000001
+    -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval $evint
+    --start-cycle 10000001 --end-cycle 15000001
+    -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration
+    --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval $evint
+    --start-cycle 15000001 --end-cycle 20000001
+    -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn

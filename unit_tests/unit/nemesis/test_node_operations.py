@@ -1,6 +1,6 @@
 """Tests for sdcm.nemesis.utils.node_operations module."""
 
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, call
 
 import pytest
 
@@ -253,10 +253,7 @@ def test_pause_scylla_with_sigstop_live_node_sends_sigcont(scylla_node):
     with pause_scylla_with_sigstop(scylla_node):
         pass
 
-    assert sudo_commands(scylla_node.remoter) == [
-        "pkill --signal SIGSTOP -e scylla",
-        "pkill --signal SIGCONT -e scylla",
-    ]
+    assert scylla_node.send_signal_to_scylla.call_args_list == [call("SIGSTOP"), call("SIGCONT")]
 
 
 def test_pause_scylla_with_sigstop_kill_nemesis_still_sends_sigcont(scylla_node):
@@ -265,26 +262,19 @@ def test_pause_scylla_with_sigstop_kill_nemesis_still_sends_sigcont(scylla_node)
     scylla process, then propagate uncaught. Before the ``try``/``finally`` fix, SIGCONT was
     skipped entirely because the exception propagated straight out of the generator frame.
     """
-    remoter = scylla_node.remoter
-
     with pytest.raises(KillNemesis):
         with pause_scylla_with_sigstop(scylla_node):
-            assert sudo_commands(remoter) == ["pkill --signal SIGSTOP -e scylla"]
+            assert scylla_node.send_signal_to_scylla.call_args_list == [call("SIGSTOP")]
             raise KillNemesis()
 
-    assert sudo_commands(remoter) == [
-        "pkill --signal SIGSTOP -e scylla",
-        "pkill --signal SIGCONT -e scylla",
-    ]
+    assert scylla_node.send_signal_to_scylla.call_args_list == [call("SIGSTOP"), call("SIGCONT")]
 
 
 def test_pause_scylla_with_sigstop_destroyed_node_skips_sigcont(scylla_node):
     """Hardening against the SCT-920 failure mode: there is no process left to resume once
     the instance has been terminated.
     """
-    remoter = scylla_node.remoter
-
     with pause_scylla_with_sigstop(scylla_node):
         _destroy(scylla_node)
 
-    assert sudo_commands(remoter) == ["pkill --signal SIGSTOP -e scylla"]
+    assert scylla_node.send_signal_to_scylla.call_args_list == [call("SIGSTOP")]

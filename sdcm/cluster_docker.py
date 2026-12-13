@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import shutil
+import threading
 import time
 from functools import cached_property
 from pathlib import Path
@@ -191,6 +192,23 @@ class DockerNode(cluster.BaseNode, NodeContainerMixin):
 
     def restart(self):
         ContainerManager.get_container(self, "node").restart()
+
+    def send_signal_to_scylla(self, signal_name: str) -> None:
+        # Images built after scylladb/scylladb#31914 run scylla as PID 1, which ignores SIGKILL,
+        # SIGSTOP and other unhandled signals sent from inside its container: send them from the host.
+        # Older images run it under supervisord, where pkill inside the container still works.
+        if self.remoter.run("pgrep -x scylla", ignore_status=True, user="root").stdout.split() == ["1"]:
+            ContainerManager.get_container(self, "node").kill(signal=signal_name)
+        else:
+            super().send_signal_to_scylla(signal_name)
+
+    def kill_scylla(self) -> None:
+        # Kill the whole container: on images built after scylladb/scylladb#31914 no supervisord
+        # brings scylla back, and on older ones supervisord dies with it. Start it again either way.
+        ContainerManager.get_container(self, "node").kill()
+        ContainerManager.wait_for_status(self, "node", status="exited")
+        # Replaying the commitlog after a kill can take long: allow what the kill nemesis allows.
+        self.start_scylla_server(verify_up_timeout=14400)
 
     def get_service_status(self, service_name: str, timeout: int = 500, ignore_status=False):
         container_status = ContainerManager.get_container(self, "node").attrs["State"]["Status"]
@@ -499,6 +517,10 @@ class DockerCluster(cluster.BaseCluster):
 
 
 class ScyllaDockerCluster(cluster.BaseScyllaCluster, DockerCluster):
+    # A container gets a new IP from the bridge on each start: restarting several at once
+    # can swap their IPs, and scylla refuses to start on another node's address.
+    _node_setup_restart_lock = threading.Lock()
+
     def __init__(
         self,
         docker_image: str = DEFAULT_SCYLLA_DB_IMAGE,
@@ -542,7 +564,12 @@ class ScyllaDockerCluster(cluster.BaseScyllaCluster, DockerCluster):
             install_client_certificate(node.remoter, node.ip_address, force=True)
 
         node.config_setup(append_scylla_args=self.get_scylla_args())
-        node.restart_scylla(verify_up_before=True)
+        with self._node_setup_restart_lock:
+            # A node still joining gives up when a peer goes down, and no supervisord restarts it.
+            for other in self.nodes:
+                if other is not node:
+                    other.wait_db_up(timeout=node.verify_up_timeout)
+            node.restart_scylla(verify_up_before=True)
 
         if self.params.get("use_mgmt"):
             self.install_scylla_manager(node)

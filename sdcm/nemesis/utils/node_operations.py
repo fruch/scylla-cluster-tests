@@ -43,7 +43,7 @@ def block_scylla_ports(target_node: BaseNode, ports: list[int] | None = None):
 def pause_scylla_with_sigstop(target_node: BaseNode):
     """Pause the Scylla process with SIGSTOP for the duration of the context, then resume it with SIGCONT."""
     target_node.log.debug("Send signal SIGSTOP to scylla process on node %s", target_node.name)
-    target_node.remoter.sudo("pkill --signal SIGSTOP -e scylla", timeout=60)
+    target_node.send_signal_to_scylla("SIGSTOP")
     try:
         yield
     finally:
@@ -51,7 +51,7 @@ def pause_scylla_with_sigstop(target_node: BaseNode):
             target_node.log.debug("Node %s was destroyed, skipping SIGCONT", target_node.name)
         else:
             target_node.log.debug("Send signal SIGCONT to scylla process on node %s", target_node.name)
-            target_node.remoter.sudo(cmd="pkill --signal SIGCONT -e scylla", timeout=60)
+            target_node.send_signal_to_scylla("SIGCONT")
 
 
 @contextlib.contextmanager

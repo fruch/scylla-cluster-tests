@@ -1,7 +1,7 @@
 """Tests for sdcm.nemesis.monkey.node_isolation module."""
 
 import threading
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -360,9 +360,9 @@ def test_sigstop_path_pauses_scylla_and_only_blocks_gossip_ports_during_removal(
 
     runner.node_allocator.run_nemesis.assert_called_once_with(nemesis_label="pause_scylla_with_sigstop")
 
+    assert runner.target_node.send_signal_to_scylla.call_args_list == [call("SIGSTOP"), call("SIGCONT")]
+
     commands = sudo_commands(runner.target_node.remoter)
-    assert commands.count("pkill --signal SIGSTOP -e scylla") == 1
-    assert commands.count("pkill --signal SIGCONT -e scylla") == 1
 
     for port in (7000, 7001):
         assert commands.count(f"iptables -A INPUT -p tcp --dport {port} -j DROP") == 1

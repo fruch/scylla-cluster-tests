@@ -4016,6 +4016,15 @@ class BaseNode(AutoSshContainerMixin):
                 self.remoter.run("cp -r %s %s" % (f, new_full_path), ignore_status=True)
         return root_dir
 
+    def send_signal_to_scylla(self, signal_name: str) -> None:
+        """Send `signal_name` (e.g. "SIGSTOP") to the scylla processes of the node."""
+        self.remoter.sudo(f"pkill --signal {signal_name} -e scylla", timeout=60)
+
+    def kill_scylla(self) -> None:
+        """SIGKILL scylla and wait for it to go down; its service manager starts it again."""
+        self.remoter.sudo("pkill -9 scylla", ignore_status=True)
+        self.wait_db_down(check_interval=2)
+
     def generate_coredump_file(self, restart_scylla=True, node_name: str = None, message: str = None):
         message = message or "Generating a Scylla core dump by SIGQUIT..\n"
         if node_name:

@@ -468,10 +468,7 @@ class NemesisRunner:
                 DbNodeLogger(self.cluster.nodes, "kill all scylla processes", target_node=self.target_node),
                 self.action_log_scope(f"pkill -9 scylla on {self.target_node.name} node"),
             ):
-                self.target_node.remoter.sudo("pkill -9 scylla", ignore_status=True)
-
-            # Wait for the process to be down before waiting for service to be restarted
-            self.target_node.wait_db_down(check_interval=2)
+                self.target_node.kill_scylla()
 
             # Let's wait for the target Node to have their services re-started
             self.log.info("Waiting scylla services to be restarted after we killed them...")

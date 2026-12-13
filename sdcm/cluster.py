@@ -3213,10 +3213,7 @@ class BaseNode(AutoSshContainerMixin):
             self.remoter.sudo(apt_cmd("install -y scylla-manager-agent"))
         self.remoter.sudo("scyllamgr_agent_setup -y")
         if start_agent_after_upgrade:
-            if self.is_docker():
-                self.remoter.sudo("supervisorctl start scylla-manager-agent")
-            else:
-                self.remoter.sudo("systemctl start scylla-manager-agent")
+            self.remoter.sudo("systemctl start scylla-manager-agent")
 
     def clean_scylla_data(self):
         """Clean all scylla data file
@@ -3707,19 +3704,11 @@ class BaseNode(AutoSshContainerMixin):
             self.remoter.sudo(apt_cmd("install -y scylla-manager-server scylla-manager-client"))
         time.sleep(3)
         if start_manager_after_upgrade:
-            if self.is_docker():
-                self.remoter.sudo("supervisorctl start scylla-manager")
-            else:
-                self.remoter.sudo("systemctl restart scylla-manager.service")
+            self.remoter.sudo("systemctl restart scylla-manager.service")
             time.sleep(5)
 
     def install_mgmt(self, package_url: Optional[str] = None) -> None:
         self.log.debug("Install scylla-manager")
-
-        if self.is_docker():
-            self.remoter.sudo(
-                "yum remove -y scylla scylla-jmx scylla-tools scylla-tools-core scylla-server scylla-conf"
-            )
 
         if self.distro.is_rhel_like:
             self.install_epel()
@@ -3747,13 +3736,7 @@ class BaseNode(AutoSshContainerMixin):
         for package_name in package_names:
             self.install_package(package_name, package_version)
 
-        if self.is_docker():
-            try:
-                self.remoter.run("echo no | sudo scyllamgr_setup")
-            except Exception as ex:  # noqa: BLE001
-                self.log.warning(ex)
-        else:
-            self.remoter.run("echo yes | sudo scyllamgr_setup")
+        self.remoter.run("echo yes | sudo scyllamgr_setup")
 
         # Copy the private SSH key and generate the public key.
         self.remoter.send_files(src=self.ssh_login_info["key_file"], dst="/tmp/scylla-test")
@@ -3783,12 +3766,8 @@ class BaseNode(AutoSshContainerMixin):
             if ComparableScyllaVersion(version) >= "3.2.7-0.20240509":
                 manager_yaml["config_cache"] = {"update_frequency": "1m"}
 
-        if self.is_docker():
-            self.remoter.sudo("supervisorctl restart scylla-manager")
-            res = self.remoter.sudo("supervisorctl status scylla-manager")
-        else:
-            self.remoter.sudo("systemctl restart scylla-manager.service")
-            res = self.remoter.sudo("systemctl status scylla-manager.service")
+        self.remoter.sudo("systemctl restart scylla-manager.service")
+        res = self.remoter.sudo("systemctl status scylla-manager.service")
 
         if not res or "Active: failed" in res.stdout:
             raise ScyllaManagerError(f"Scylla-Manager is not properly installed or not running: {res}")

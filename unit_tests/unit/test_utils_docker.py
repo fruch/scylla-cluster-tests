@@ -33,7 +33,6 @@ from sdcm.utils.docker_utils import (
     ContainerManager,
     DockerClient,
     DockerException,
-    ImageNotFound,
     NotFound,
     NullResource,
     Retry,
@@ -55,18 +54,9 @@ HIJACK_HEADERS = (
 # uint32. The declared length has to match the payload, 0x10 for these 16 bytes.
 MKTEMP_FRAME = b"\x01\x00\x00\x00\x00\x00\x00\x10" + b"/tmp/tmp.abcdef\n"
 
-build_args = {}
-
 
 class DummyDockerClient:
-    """Docker client stand-in whose api, containers and images return their call arguments or canned objects."""
-
-    class api:
-        @staticmethod
-        def build(*args, **kwargs):
-            """Record the build arguments under image id 123456 and return a successful build stream."""
-            build_args["123456"] = (args, kwargs)
-            return """{"stream": "Successfully built 123456"}"""
+    """Docker client stand-in whose containers return their call arguments or canned objects."""
 
     class containers:
         @staticmethod
@@ -89,23 +79,6 @@ class DummyDockerClient:
             container = DummyContainer()
             container.run_args = args, kwargs
             return container
-
-    class images:
-        @staticmethod
-        def build(*args, **kwargs):
-            """Return the arguments of the call and a one-entry build log."""
-            return (
-                args,
-                kwargs,
-            ), [{"stream": "blah"}]
-
-        @staticmethod
-        def get(image_tag):
-            """Return the recorded build arguments for image 123456, raising ImageNotFound for any other tag."""
-            if image_tag == "123456":
-                return build_args["123456"]
-
-            raise ImageNotFound("not found")
 
 
 class DummyContainer:
@@ -659,66 +632,6 @@ class TestContainerManager:
             ContainerManager.get_container(self.node, "c1")
         with pytest.raises(NotFound):
             ContainerManager.destroy_container(self.node, "c1")
-
-    def test_build_container_image(self):
-        """build_container_image needs a per-family image tag and Dockerfile args.
-
-        It builds with node tags as labels, passing kwargs as is or through the family build-args hook.
-        """
-        # Try to build image for existent container
-        with pytest.raises(ContainerAlreadyRegistered):
-            ContainerManager.build_container_image(self.node, "c1")
-
-        # Node-wide container image tag
-        self.node.container_image_tag = Mock(return_value="blah")
-        with pytest.raises(AssertionError, match="image tag"):
-            ContainerManager.build_container_image(self.node, "c2")
-
-        # Node-wide dockerfile args
-        self.node.c2_container_image_tag = Mock(return_value="hello-world:latest")
-        self.node.container_image_dockerfile_args = Mock(return_value="blah")
-        with pytest.raises(AssertionError, match="Dockerfile"):
-            ContainerManager.build_container_image(self.node, "c2")
-        self.node.c2_container_image_tag.assert_called_once_with()
-
-        # No build args
-        self.node.c2_container_image_tag.reset_mock()
-        self.node.c2_container_image_dockerfile_args = Mock(return_value={"path": "."})
-        image = ContainerManager.build_container_image(self.node, "c2:another", arg1="value1", arg2="value2")
-        assert image == (
-            (),
-            dict(
-                tag="hello-world:latest",
-                path=".",
-                labels=self.node.tags,
-                pull=True,
-                rm=True,
-                arg1="value1",
-                arg2="value2",
-            ),
-        )
-        self.node.c2_container_image_tag.assert_called_once_with("another")
-        self.node.c2_container_image_dockerfile_args.assert_called_once_with("another")
-
-        # No build args
-        self.node.c2_container_image_tag.reset_mock()
-        self.node.c2_container_image_dockerfile_args.reset_mock()
-        self.node.c2_container_image_build_args = lambda **kw: {v: k for k, v in kw.items()}
-        image = ContainerManager.build_container_image(self.node, "c2:another", arg1="value1", arg2="value2")
-        assert image == (
-            (),
-            dict(
-                tag="hello-world:latest",
-                path=".",
-                labels=self.node.tags,
-                pull=True,
-                rm=True,
-                value1="arg1",
-                value2="arg2",
-            ),
-        )
-        self.node.c2_container_image_tag.assert_called_once_with("another")
-        self.node.c2_container_image_dockerfile_args.assert_called_once_with("another")
 
     def test_destroy_logfile(self):
         """destroy_container appends the container logs to the family's logfile before removing it."""

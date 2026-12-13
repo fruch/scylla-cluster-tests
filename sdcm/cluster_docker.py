@@ -64,17 +64,6 @@ class NodeContainerMixin:
     def node_container_image_tag(self):
         return self.parent_cluster.source_image
 
-    def node_container_image_dockerfile_args(self):
-        return dict(path=self.parent_cluster.node_container_context_path)
-
-    def node_container_image_build_args(self):
-        return dict(
-            buildargs={
-                "SOURCE_IMAGE": self.parent_cluster.source_image,
-            },
-            labels=self.parent_cluster.tags,
-        )
-
     def node_container_run_args(self, seed_ip):
         volumes = {
             "/var/run/docker.sock": {"bind": "/var/run/docker.sock", "mode": "rw"},
@@ -443,13 +432,6 @@ class DockerCluster(cluster.BaseCluster):
                 "localhost-dc",
             ],  # Multi DC is not supported currently.
             node_type=node_type,
-        )
-
-    @property
-    def node_container_context_path(self):
-        # scylla_linux_distro can be: centos or ubuntu-focal, hence we need to split it
-        return os.path.join(
-            os.path.dirname(__file__), "../docker/scylla-sct", self.params.get("scylla_linux_distro").split("-")[0]
         )
 
     def _create_node(self, node_index, container=None, after_config=None, rack=0):

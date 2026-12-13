@@ -12,22 +12,18 @@
 # Copyright (c) 2020 ScyllaDB
 
 import io
-import itertools
 import logging
 import os
 import re
 import warnings
 from functools import cache
-from pprint import pformat
 from types import SimpleNamespace
 from typing import Any, List, Optional, Protocol, Tuple, Union
 
 from docker.api.client import APIClient
-from docker.errors import BuildError, DockerException, ImageNotFound, NotFound, NullResource
+from docker.errors import DockerException, NotFound, NullResource
 from docker.models.containers import Container
-from docker.models.images import Image
 from docker.utils import socket as docker_socket
-from docker.utils.json_stream import json_stream
 from docker.utils.socket import consume_socket_output, demux_adaptor, frames_iter
 
 import docker
@@ -203,16 +199,12 @@ class ContainerManager:
         2. Container attributes:
             a) {name.family}_container_logfile
 
-        3. Image building attributes:
+        3. Image attributes:
             a) {name.family}_container_image_tag
-            b) {name.family}_container_image_dockerfile_args
 
     Methods:
         1. Container methods:
             a) {name.family}_container_run_args(**kwargs)
-
-        2. Image building methods:
-            a) {name.family}_container_image_build_args(**kwargs)
 
     where `name' is a key for `_containers' dict.
     """
@@ -481,89 +473,8 @@ class ContainerManager:
                 )
 
     @classmethod
-    def build_with_progress_prints(cls, docker_client, image_tag, **kwargs):
-        """
-        Build image while printing the progress to log
-
-        this is using the low level api.build, and the logic
-        is copied from images.build command, but with added logging
-        so user following the log could see the progress as
-        it happening
-        """
-        resp = docker_client.api.build(tag=image_tag, **kwargs)
-        last_event = None
-        image_id = None
-        LOGGER.info(">>> Build log for Docker image `%s': >>>", image_tag)
-        result_stream, internal_stream = itertools.tee(json_stream(resp))
-        for chunk in internal_stream:
-            if "error" in chunk:
-                raise BuildError(chunk["error"], result_stream)
-            if "stream" in chunk:
-                LOGGER.info(chunk["stream"].rstrip())
-                match = re.search(r"(^Successfully built |sha256:)([0-9a-f]+)$", chunk["stream"])
-                if match:
-                    image_id = match.group(2)
-            last_event = chunk
-        LOGGER.info("<<<")
-        if image_id:
-            return docker_client.images.get(image_id)
-        else:
-            raise BuildError(last_event or "Unknown", result_stream)
-
-    @classmethod
-    def build_container_image(cls, instance: INodeWithContainerManager, name: str, **extra_build_args) -> Image:
-        assert name is not None, "None is not allowed as a container name"
-
-        if cls.get_container(instance, name, raise_not_found_exc=False) is not None:
-            raise ContainerAlreadyRegistered(f"Can't build a Docker image for a registered container (name: `{name}')")
-
-        name = _Name(name)
-
-        docker_client = cls._get_docker_client_for_new_container(instance, name)
-        image_tag = cls._get_container_image_tag(instance, name)
-
-        assert image_tag is not None, f"Please, define image tag property in your class for `{name}' container."
-
-        try:
-            return docker_client.images.get(image_tag)
-        except ImageNotFound:
-            pass
-
-        LOGGER.info("Build Docker image `%s'", image_tag)
-
-        dockerfile_args = cls._get_container_image_dockerfile_args(instance, name)
-
-        assert dockerfile_args is not None, (
-            f"Please, define Dockerfile opts property in your class for `{name}' container."
-        )
-
-        build_args = dict(
-            rm=True,  # Remove intermediate containers.
-            pull=True,  # Update source image.
-            labels=instance.tags,
-        )
-        build_args.update(
-            getattr(instance, f"{name.family}_container_image_build_args", cls._build_args)(**extra_build_args)
-        )
-
-        LOGGER.debug("Build arguments for Docker image `%s':\n%s,", image_tag, pformat(build_args, indent=8))
-
-        image = cls.build_with_progress_prints(
-            docker_client=docker_client, image_tag=image_tag, **dockerfile_args, **build_args
-        )
-        return image
-
-    @classmethod
     def _get_container_image_tag(cls, instance: INodeWithContainerManager, name: _Name) -> Optional[str]:
         return cls._get_attr_for_name(instance, name, "container_image_tag", name_only_lookup=True)
-
-    @classmethod
-    def _get_container_image_dockerfile_args(cls, instance: INodeWithContainerManager, name: _Name) -> Optional[dict]:
-        return cls._get_attr_for_name(instance, name, "container_image_dockerfile_args", name_only_lookup=True)
-
-    @staticmethod
-    def _build_args(**kwargs):
-        return kwargs
 
     @classmethod
     def get_containers_by_prefix(cls, prefix: str, docker_client: DockerClient = None) -> List[Container]:

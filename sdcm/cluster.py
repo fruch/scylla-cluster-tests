@@ -104,6 +104,7 @@ from sdcm.provision.common.utils import (
     CVE_2026_98432_NFT_TABLE,
     configure_vector_target_script,
     disable_daily_apt_triggers,
+    guest_firewall_disabled_at_boot,
 )
 from sdcm.provision.common.utils import (
     disable_firewall as disable_firewall_script,
@@ -4760,16 +4761,20 @@ class BaseNode(AutoSshContainerMixin):
         serves CQL locally but looks unreachable to its peers, to the loaders and to
         `wait_db_up()`, while SSH keeps working. So the boot-time restore has to go as well.
 
-        The nodes get this done at first boot from cloud-init already
-        (`DisableFirewallUserDataObject`); this runs the very same script at node setup, for
-        the images and the backends that path does not cover, and verifies the outcome either
-        way. The script needs no distro branch of its own: every command in it is guarded, so
-        the tools a distro does not have simply contribute nothing.
+        It runs only on the backends which boot through cloud-init
+        (`guest_firewall_disabled_at_boot()`), and does nothing elsewhere: docker, baremetal and
+        xcloud hosts are not SCT's to reconfigure. cloud-init takes the firewall down at first
+        boot already; this runs the very same script again at node setup, in case the boot
+        script has not reached it yet, and verifies the outcome. The script needs no distro
+        branch of its own: every command in it is guarded, so the tools a distro does not have
+        simply contribute nothing.
 
         Args:
             verify: raise `FirewallNotDisabled` when the node still rejects inbound traffic
                 after this ran. Pass False only where a caller handles the state itself.
         """
+        if not guest_firewall_disabled_at_boot(self.parent_cluster.params):
+            return
         self.remoter.sudo(shell_script_cmd(disable_firewall_script(), quote="'"), ignore_status=True)
 
         if verify:
@@ -7204,8 +7209,8 @@ class BaseScyllaCluster:
         node.wait_ssh_up(verbose=verbose, timeout=timeout)
         node.install_minicloud_ca()
 
+        node.disable_firewall()
         if node.distro.is_rhel_like or self.params.get("cluster_backend") == "oci":
-            node.disable_firewall()
             node.upgrade_ssh_packages()
 
         if self.params.get("logs_transport") == "ssh":
@@ -7916,8 +7921,7 @@ class BaseLoaderSet:
         node.wait_ssh_up(verbose=verbose)
         node.install_minicloud_ca()
 
-        if self.params.get("cluster_backend") == "oci":
-            node.disable_firewall()
+        node.disable_firewall()
 
         if node.distro.is_rhel_like:
             node.install_epel()
@@ -8227,8 +8231,9 @@ class BaseMonitorSet:
         node.wait_ssh_up()
         node.install_minicloud_ca()
 
-        if self.owns_host and (node.distro.is_rhel_like or self.params.get("cluster_backend") == "oci"):
+        if self.owns_host:
             node.disable_firewall()
+        if self.owns_host and (node.distro.is_rhel_like or self.params.get("cluster_backend") == "oci"):
             node.upgrade_ssh_packages()
 
         node.disable_daily_triggered_services()

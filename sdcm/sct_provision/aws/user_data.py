@@ -15,7 +15,7 @@ from sdcm.provision.common.user_data import (
     ScyllaUserDataBuilderBase,
     UserDataBuilderBase,
 )
-from sdcm.provision.common.utils import guest_firewall_needs_disabling
+from sdcm.provision.common.utils import guest_firewall_disabled_at_boot
 from sdcm.provision.network_configuration import is_ip_ssh_connections_ipv6, network_interfaces_count
 from sdcm.provision.scylla_yaml import ScyllaYaml
 from sdcm.provision.user_data import DISABLE_KHO_BOOTCMD, gzipped_mime_part
@@ -79,7 +79,7 @@ class ScyllaUserDataBuilder(ScyllaUserDataBuilderBase):
             params=self.params,
             install_docker=self.install_docker,
             install_agent=self.install_agent,
-            disable_guest_firewall=guest_firewall_needs_disabling(self.params),
+            disable_guest_firewall=guest_firewall_disabled_at_boot(self.params),
         ).to_string()
         LOGGER.debug("post_boot_script: %s", post_boot_script)
         return base64.b64encode(post_boot_script.encode("utf-8")).decode("ascii")
@@ -149,7 +149,7 @@ class AWSInstanceUserDataBuilder(UserDataBuilderBase):
             params=self.params,
             install_docker=self.install_docker,
             install_agent=self.install_agent,
-            disable_guest_firewall=guest_firewall_needs_disabling(self.params),
+            disable_guest_firewall=guest_firewall_disabled_at_boot(self.params),
         ).to_string()
         # compressed like the scylla user data: a loader with docker and the agent is ~14.5 KB otherwise
         msg = MIMEMultipart()

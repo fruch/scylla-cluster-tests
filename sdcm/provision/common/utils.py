@@ -654,23 +654,23 @@ def disable_daily_apt_triggers():
     """)
 
 
-# The backends whose images ship a firewall that has to go. Everything below is backend- and
-# distro-agnostic, so widening this tuple is all it takes to disable the firewall on another
-# backend - both cloud-init paths read it from here. OCI is the only one with a failure behind
-# it (SCT-479): its images accept nothing but SSH and restore that ruleset on every boot.
-BACKENDS_WITH_A_FIREWALL_TO_DISABLE = ("oci",)
+# The backends whose VMs boot through cloud-init, which takes the guest firewall down at first
+# boot (SCT-479, SCT-1050). `disable_firewall()` is backend- and distro-agnostic, and both
+# cloud-init paths read this tuple. The backends left out (docker, baremetal, xcloud, k8s pods)
+# have no cloud-init: node setup runs the same script on them instead.
+BACKENDS_DISABLING_THE_FIREWALL_AT_BOOT = ("aws", "azure", "gce", "k8s-gke", "oci")
 
 
-def guest_firewall_needs_disabling(params) -> bool:
-    """Whether the nodes of this run boot with a firewall which has to be taken down.
+def guest_firewall_disabled_at_boot(params) -> bool:
+    """Whether cloud-init takes the guest firewall down on the nodes of this run.
 
     Args:
         params: the SCT configuration of the run.
 
     Returns:
-        True when the backend is one of `BACKENDS_WITH_A_FIREWALL_TO_DISABLE`.
+        True when the backend is one of `BACKENDS_DISABLING_THE_FIREWALL_AT_BOOT`.
     """
-    return params.get("cluster_backend") in BACKENDS_WITH_A_FIREWALL_TO_DISABLE
+    return params.get("cluster_backend") in BACKENDS_DISABLING_THE_FIREWALL_AT_BOOT
 
 
 CVE_2026_98432_NFT_TABLE = "cve_2026_98432"

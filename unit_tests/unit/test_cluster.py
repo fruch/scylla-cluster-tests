@@ -1555,9 +1555,10 @@ def firewall_node():
     tooling behaves.
     """
 
-    def _build(rules: str = "", debian: bool = True, failing: tuple = ()):
+    def _build(rules: str = "", debian: bool = True, failing: tuple = (), backend: str = "oci"):
         node = BaseNode.__new__(BaseNode)
         node.name = "test-node"
+        node.parent_cluster = unittest.mock.Mock(params={"cluster_backend": backend})
         node.log = logging.getLogger("test-node")
         node.distro = unittest.mock.Mock(is_rhel_like=not debian, is_debian_like=debian)
         node.remoter = unittest.mock.Mock()
@@ -1574,19 +1575,31 @@ def firewall_node():
     return _build
 
 
-def test_disable_firewall_runs_the_script_cloud_init_runs(firewall_node):
+@pytest.mark.parametrize("backend", ["aws", "azure", "gce", "k8s-gke", "oci"])
+def test_disable_firewall_runs_the_script_cloud_init_runs(firewall_node, backend):
     """Node setup and first boot take the firewall down the same way, from one definition.
 
     Spelling the policy out twice - a script for cloud-init, `remoter.sudo` calls here - is
-    how the two drifted apart while both claimed to disable the firewall.
+    how the two drifted apart while both claimed to disable the firewall. An Ubuntu node gets
+    it too: the backend decides, not the distro.
     """
-    node = firewall_node()
+    node = firewall_node(backend=backend)
 
     BaseNode.disable_firewall(node, verify=False)
 
     ran = " ".join(call.args[0] for call in node.remoter.sudo.call_args_list)
     for line in filter(None, (line.strip() for line in disable_firewall_script().splitlines())):
         assert line in ran, f"node setup does not run `{line}`"
+
+
+@pytest.mark.parametrize("backend", ["docker", "baremetal", "xcloud"])
+def test_disable_firewall_leaves_backends_without_cloud_init_alone(firewall_node, backend):
+    """Hosts of the backends without cloud-init are not SCT's to reconfigure, RHEL-like or not."""
+    node = firewall_node(rules=OCI_IMAGE_RULESET, debian=False, backend=backend)
+
+    BaseNode.disable_firewall(node)
+
+    node.remoter.sudo.assert_not_called()
 
 
 def test_disable_firewall_verifies_the_firewall_is_actually_down(firewall_node):

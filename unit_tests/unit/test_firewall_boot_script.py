@@ -16,7 +16,8 @@ The OCI images are what made this necessary - they accept nothing but SSH and re
 ruleset on every boot (SCT-479). The script is backend- and distro-agnostic and both cloud-init
 paths run it: the `SctUserDataObject` list used by gce/azure/oci/k8s-gke, and
 `ConfigurationScriptBuilder`, which AWS builds its user data from and which every backend runs
-as its startup script. Which backends actually do it is one tuple, and only OCI is in it today.
+as its startup script. Which backends do it is one tuple: every backend whose VMs boot through
+cloud-init (SCT-1050).
 """
 
 from unittest.mock import Mock
@@ -24,7 +25,7 @@ from unittest.mock import Mock
 import pytest
 
 from sdcm.provision.common.configuration_script import ConfigurationScriptBuilder
-from sdcm.provision.common.utils import disable_firewall, guest_firewall_needs_disabling, minify_shell_script
+from sdcm.provision.common.utils import disable_firewall, guest_firewall_disabled_at_boot, minify_shell_script
 from sdcm.sct_provision.user_data_objects.firewall import DisableFirewallUserDataObject
 
 
@@ -36,16 +37,24 @@ def _user_data_object(backend: str = "oci") -> DisableFirewallUserDataObject:
 
 @pytest.mark.parametrize(
     ("backend", "disabled"),
-    [("oci", True), ("aws", False), ("gce", False), ("azure", False), ("k8s-gke", False)],
+    [
+        ("oci", True),
+        ("aws", True),
+        ("gce", True),
+        ("azure", True),
+        ("k8s-gke", True),
+        ("docker", False),
+        ("baremetal", False),
+        ("xcloud", False),
+    ],
 )
-def test_only_oci_boots_with_its_firewall_taken_down(backend, disabled):
-    """OCI is the only backend whose images ship a ruleset that has to go.
+def test_every_cloud_init_backend_boots_with_its_firewall_taken_down(backend, disabled):
+    """Every backend whose VMs boot through cloud-init takes the firewall down at first boot.
 
-    The rest have nothing to disable, and doing it anyway would change their nodes' behaviour
-    with no failure behind it. Both cloud-init paths ask the same question, so widening it is
-    one tuple in `sdcm/provision/common/utils.py`.
+    The rest have no cloud-init, node setup runs the same script on them. Both cloud-init paths
+    ask the same question, from one tuple in `sdcm/provision/common/utils.py`.
     """
-    assert guest_firewall_needs_disabling({"cluster_backend": backend}) is disabled
+    assert guest_firewall_disabled_at_boot({"cluster_backend": backend}) is disabled
     assert _user_data_object(backend).is_applicable is disabled
 
 

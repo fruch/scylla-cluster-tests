@@ -12,7 +12,7 @@
 # Copyright (c) 2026 ScyllaDB
 from dataclasses import dataclass
 
-from sdcm.provision.common.utils import disable_firewall, guest_firewall_needs_disabling
+from sdcm.provision.common.utils import disable_firewall, guest_firewall_disabled_at_boot
 from sdcm.sct_provision.user_data_objects import SctUserDataObject
 
 
@@ -27,13 +27,13 @@ class DisableFirewallUserDataObject(SctUserDataObject):
 
     The script itself is backend- and distro-agnostic, and the other cloud-init path
     (`ConfigurationScriptBuilder`, which AWS builds its user data from) runs the very same one,
-    so which backends it applies to is a single tuple in `sdcm/provision/common/utils.py`. Only
-    OCI is in it today - that is the one with a failure behind it.
+    so which backends it applies to is a single tuple in `sdcm/provision/common/utils.py`: every
+    backend whose VMs boot through cloud-init.
     """
 
     @property
     def is_applicable(self) -> bool:
-        return guest_firewall_needs_disabling(self.params)
+        return guest_firewall_disabled_at_boot(self.params)
 
     @property
     def script_to_run(self) -> str:

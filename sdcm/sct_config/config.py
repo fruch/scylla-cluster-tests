@@ -109,7 +109,12 @@ from sdcm.utils.gce_utils import (
     get_gce_compute_regions_client,
     get_gce_image_tags,
 )
-from sdcm.utils.minicloud.endpoint import AZURE_BACKENDS, MinicloudActivationError, get_minicloud_azure_endpoint
+from sdcm.utils.minicloud.endpoint import (
+    AZURE_BACKENDS,
+    MinicloudActivationError,
+    get_minicloud_azure_endpoint,
+    is_minicloud_active,
+)
 from sdcm.utils.nested_env_key import NESTED_ENV_SEPARATORS
 from sdcm.utils.operations_thread import ConfigParams
 from sdcm.utils.vector_store_utils import is_vector_store_source_build
@@ -1685,6 +1690,7 @@ class SCTConfiguration(*CONFIG_GROUPS):
         spot_region = self._spot_sizing_region(cloud, provision, sizing_region)
         # `auto` or an unset value is only settled by the duration policy: _rerank_sizing_for_final_provision
         self._sized_constraints = []
+        minicloud = is_minicloud_active(self)
         role_params = SIZING_ROLE_PARAMS.get(cloud, {})
         for role, param_name in role_params.items():
             if role == "db_oracle" and not oracle_cluster_in_use(db_type):
@@ -1707,6 +1713,8 @@ class SCTConfiguration(*CONFIG_GROUPS):
                 is_fallback = True
                 self.log.info("Using agnostic fallback %s for %s", fallback_param, param_name)
             if isinstance(value, dict):
+                # minicloud runs arm64 under TCG emulation (~10x slower, beyond SCT boot timeouts): default to x86_64
+                value = {"arch": "x86_64", **value} if minicloud else value
                 cache_key = (role, cloud, tuple(sorted(value.items())), spot_region)
                 cached = _SIZING_RESOLUTION_CACHE.get(cache_key)
                 resolved, resolved_arch = cached if cached else (None, None)

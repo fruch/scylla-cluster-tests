@@ -287,6 +287,29 @@ def test_resolve_instance_sizes_method_direct(monkeypatch):
     assert fake_env["instance_type_db"] == "i8g.2xlarge"
 
 
+def test_resolve_instance_sizes_picks_x86_on_minicloud(monkeypatch):
+    """On minicloud, sizing skips the arm64 cloud default: arm64 guests run emulated (SCT-781)."""
+    monkeypatch.setenv("SCT_CLUSTER_BACKEND", "docker")
+    monkeypatch.setenv("SCT_USE_MGMT", "false")
+    monkeypatch.setenv("SCT_SCYLLA_VERSION", "2026.1.0")
+    monkeypatch.setenv("SCT_CONFIG_FILES", _MINIMAL_CONFIG)
+    conf = sct_config.SCTConfiguration()
+    x86_db = dataclasses.replace(_AWS_INSTANCE, instance_type="i4i.2xlarge", family="i4i", arch="x86_64")
+    catalog = _make_catalog(_AWS_INSTANCE, x86_db)
+
+    monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000")
+    fake_env = {"cluster_backend": "aws", "instance_type_db": {"vcpu": "8"}}
+    with patch("sdcm.sct_config.config.InstanceCatalog.from_directory", return_value=catalog):
+        conf._resolve_instance_sizes(fake_env)
+    assert fake_env["instance_type_db"] == "i4i.2xlarge"
+
+    # an explicit arch is the user's choice and stays
+    fake_env = {"cluster_backend": "aws", "instance_type_db": {"vcpu": "8", "arch": "arm64"}}
+    with patch("sdcm.sct_config.config.InstanceCatalog.from_directory", return_value=catalog):
+        conf._resolve_instance_sizes(fake_env)
+    assert fake_env["instance_type_db"] == "i8g.2xlarge"
+
+
 def test_aws_loader_ami_resolves_amd64_for_x86_instance_type(monkeypatch):
     """An x86 AWS loader type gets the amd64 Ubuntu SSM AMI path."""
     monkeypatch.setenv("SCT_CLUSTER_BACKEND", "aws")

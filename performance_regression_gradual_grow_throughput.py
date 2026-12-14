@@ -379,6 +379,41 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             workload=workload, test_name="test_read_disk_only_gradual_increase_load (100% reads from disk)"
         )
 
+    def test_read_cs_then_latte(self):
+        """SCT-1029 experiment (drop before PR): unthrottled cached reads, c-s then latte, on one cluster.
+
+        The tools write different key bytes, so each one loads and reads its own keys in keyspace1.standard1.
+        c-s loads first and creates the table. Both rounds run on the same hosts and the same Scylla process.
+        """
+        tools = {"read_cs": False, "read_latte": True}
+
+        def cmds(param, is_latte):
+            return [cmd for cmd in self.params.get(param) if is_latte_command(cmd) == is_latte]
+
+        self.run_fstrim_on_all_db_nodes()
+        for is_latte in tools.values():
+            self.preload_data(population_commands=cmds("prepare_write_cmd", is_latte))
+        self.wait_no_compactions_running(n=400, sleep_time=120)
+        self.wait_for_no_tablets_splits()
+        for workload_type, is_latte in tools.items():
+            workload = Workload(
+                workload_type=workload_type,
+                cs_cmd_tmpl=cmds("stress_cmd_r", is_latte),
+                cs_cmd_warm_up=cmds("stress_cmd_cache_warmup", is_latte),
+                num_threads=self.get_num_threads_for_workload(workload_type),
+                throttle_steps=self.throttle_steps(workload_type),
+                preload_data=False,
+                drop_keyspace=False,
+                wait_no_compactions=True,
+                step_duration=self.step_duration(workload_type),
+                test_keyspace="keyspace1",
+                test_table="standard1",
+                prepare_schema=False,
+            )
+            self.run_gradual_increase_load(
+                workload=workload, stress_num=1, num_loaders=len(self.loaders.nodes), test_name=workload_type
+            )
+
     def _base_test_workflow(self, workload: Workload, test_name):
         stress_num = 1  # TODO: fix it to support multiple stress cmds per loader node (useful for latte)
         num_loaders = len(self.loaders.nodes)
@@ -418,8 +453,8 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
                 self.log.debug("Execute post prepare queries: %s", matching_cmds)
                 self._run_cql_commands(matching_cmds)
 
-    def preload_data(self, compaction_strategy=None):
-        population_commands: list = self.params.get("prepare_write_cmd")
+    def preload_data(self, compaction_strategy=None, population_commands=None):
+        population_commands: list = population_commands or self.params.get("prepare_write_cmd")
 
         self.log.info("Population c-s commands: %s", population_commands)
         # Check if it should be round_robin across loaders
@@ -710,7 +745,7 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
         num_threads = workload.num_threads
 
         # Extract rate values for step names (throttle_steps are now dicts)
-        step_rate_values = [step.get("rate", "unthrottled") for step in throttle_steps]
+        step_rate_values = [step.get("name", step.get("rate", "unthrottled")) for step in throttle_steps]
 
         if len(set(num_threads)) == 1:
             # All thread counts are the same, only add count for repeated steps

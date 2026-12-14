@@ -1,0 +1,85 @@
+# SCT-1029 experiment (drop before PR): test_read_cs_then_latte on one i8g cluster.
+# Layer after latte-perf-regression-predefined-throughput-steps-tablets.yaml and latte_gradual_load_steps_i8g.yaml.
+# Each tool loads and reads its own 20M keys (the read working set of the production jobs), then runs
+# one 15 min unthrottled round with its best known setting: c-s 620 threads (1.78M), latte 32 x 20 (1.51M).
+
+prepare_write_cmd:
+  - "cassandra-stress write cl=ALL n=5000000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=50 throttle=37500/s -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=1..5000000"
+  - "cassandra-stress write cl=ALL n=5000000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=50 throttle=37500/s -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=5000001..10000000"
+  - "cassandra-stress write cl=ALL n=5000000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=50 throttle=37500/s -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=10000001..15000000"
+  - "cassandra-stress write cl=ALL n=5000000 -schema 'replication(strategy=NetworkTopologyStrategy,replication_factor=3)' -mode connectionsPerHost=8 cql3 native -rate threads=50 throttle=37500/s -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=15000001..20000000"
+  - >-
+    latte run --function write --consistency ALL --duration 5000000 --threads 60 --concurrency 15 --rate 93750
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write --consistency ALL --duration 5000000 --threads 60 --concurrency 15 --rate 93750
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write --consistency ALL --duration 5000000 --threads 60 --concurrency 15 --rate 93750
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function write --consistency ALL --duration 5000000 --threads 60 --concurrency 15 --rate 93750
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+stress_cmd_cache_warmup:
+  - "cassandra-stress read cl=ALL n=5000000 -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=1..5000000"
+  - "cassandra-stress read cl=ALL n=5000000 -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=5000001..10000000"
+  - "cassandra-stress read cl=ALL n=5000000 -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=10000001..15000000"
+  - "cassandra-stress read cl=ALL n=5000000 -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=15000001..20000000"
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads $threads --concurrency $concurrency
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads $threads --concurrency $concurrency
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads $threads --concurrency $concurrency
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency ALL --duration 5000000 --threads $threads --concurrency $concurrency
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+stress_cmd_r:
+  - "cassandra-stress read no-warmup cl=QUORUM duration=$duration -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads $throttle' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=1..5000000"
+  - "cassandra-stress read no-warmup cl=QUORUM duration=$duration -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads $throttle' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=5000001..10000000"
+  - "cassandra-stress read no-warmup cl=QUORUM duration=$duration -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads $throttle' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=10000001..15000000"
+  - "cassandra-stress read no-warmup cl=QUORUM duration=$duration -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads $throttle' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=15000001..20000000"
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval 2
+    --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval 2
+    --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval 2
+    --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+  - >-
+    latte run --function read --consistency QUORUM --duration $duration --threads $threads --concurrency $concurrency $throttle
+    --replica-selection least-in-flight --tokio-event-interval 2
+    --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
+    data_dir/latte/latte_cs_alike.rn
+
+# 'name' keeps the two unthrottled rounds in separate Argus tables.
+perf_gradual_throttle_steps:
+  read_cs:
+    - {name: 'cs-unthrottled', threads: 620, rate: 'unthrottled'}
+  read_latte:
+    - {name: 'latte-unthrottled', threads: 32, concurrency: 20, rate: 'unthrottled'}
+
+perf_gradual_step_duration:
+  read_cs: '15m'
+  read_latte: '15m'

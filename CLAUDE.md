@@ -7,6 +7,7 @@ Project instructions for Claude Code. This file is loaded at session start.
 - Always use non-interactive flags when available: --yes, -y, --non-interactive, --no-input. Never use commands with --watch, --interactive, or prompts that wait for input.
 - Read the target section of a file before editing. Plan the complete edit before applying — do not make speculative changes you may need to revert.
 - After 2 consecutive tool failures, stop and reassess your approach before retrying. Diagnose the root cause instead of repeating the same failing command.
+- While tracking a run or a build: report its status only. Do not send emails, start new runs or jobs, or open PRs unless the user asks.
 
 ## Repository
 

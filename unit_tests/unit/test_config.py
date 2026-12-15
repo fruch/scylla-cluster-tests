@@ -1210,15 +1210,28 @@ def test_read_resolved_placement_returns_none_on_test_id_mismatch(placement_logd
         ),
         ("tid-pb", "us-east-1", "us-east-1", "a", None),
         ("tid-pc", None, None, None, None),
+        (
+            "tid-pd",
+            "us-east-1",
+            "us-east-1",
+            "c",
+            {"test_id": "tid-pd", "region_name": "us-east-1", "availability_zone": "c"},
+        ),
     ],
-    ids=["region_changed_writes", "unchanged_noop", "missing_noop"],
+    ids=["region_changed_writes", "unchanged_noop", "missing_noop", "wildcard_resolved_writes"],
 )
 def test_persist_resolved_placement_writes_only_when_region_changed(
     placement_logdir, test_id, original_region, region_name, availability_zone, expected
 ):  # noqa: ARG001
-    """The resolved placement is written only when the region differs from the original one."""
+    """The resolved placement is written when the region differs from the original one, or when a wildcard
+    AZ was resolved, so a later step does not resolve it again.
+    """
     TestConfig.persist_resolved_placement_if_changed(
-        test_id, original_region=original_region, region_name=region_name, availability_zone=availability_zone
+        test_id,
+        original_region=original_region,
+        region_name=region_name,
+        availability_zone=availability_zone,
+        original_availability_zone="*" if test_id == "tid-pd" else availability_zone,
     )
     assert TestConfig.read_resolved_placement(test_id) == expected
 

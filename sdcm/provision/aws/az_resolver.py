@@ -19,6 +19,7 @@ from botocore.exceptions import ClientError
 
 from sdcm.provision.aws.capacity_errors import ProvisioningCapacityExhausted, is_capacity_error
 from sdcm.provision.aws.spot_placement_score import get_scores, rank_az_letters_for_roles, rank_regions
+from sdcm.provision.common.az_wildcard import AZ_WILDCARD, fill_az_slots, has_az_wildcard
 from sdcm.provision.common.fallback import is_spot_capacity_scoring_enabled
 from sdcm.sct_config import AWS_SUPPORTED_REGIONS
 from sdcm.sct_provision.common.utils import INSTANCE_PROVISION_SPOT_FLEET
@@ -158,20 +159,24 @@ class AZResolver:
         If `pre_filter_unavailable_availability_zones` is False, returns without
         modifying params. Multi-AZ configs ("a,b,c") have invalid AZs replaced with
         valid alternatives that are valid across all configured regions.
-        Raises `NoValidAvailabilityZoneError` when no AZ letter is valid in every region.
+        A wildcard entry (`*`) is filled from the same ranked pool, and is resolved even with the filter disabled.
+        Raises `NoValidAvailabilityZoneError` when no AZ letter is valid in every region, or when fewer AZs are
+        valid than the configuration asks for - the AZ count sets `racks_count`.
         """
-        if not self._params.get("pre_filter_unavailable_availability_zones"):
+        wildcard = has_az_wildcard(self._params.get("availability_zone"))
+        if not self._params.get("pre_filter_unavailable_availability_zones") and not wildcard:
             LOGGER.info("Upfront AZ filter disabled; skipping AZResolver.resolve()")
             return
 
         instance_types = self.required_instance_types()
-        if not instance_types:
-            LOGGER.info("No instance types declared; skipping AZ filter")
-            return
-
         region_names = self._region_names()
-        if not region_names:
-            LOGGER.info("No region configured; skipping AZ filter")
+        if not instance_types or not region_names:
+            if wildcard:
+                raise NoValidAvailabilityZoneError(
+                    f"availability_zone '{self._params.get('availability_zone')}' has a wildcard, but no "
+                    f"{'region' if instance_types else 'instance type'} is configured to pick an AZ for"
+                )
+            LOGGER.info("No instance types or region declared; skipping AZ filter")
             return
 
         configured_letters = self._configured_az_letters()
@@ -189,12 +194,16 @@ class AZResolver:
         if self._score_may_choose_az():
             resolved = ranked_letters[: len(configured_letters)]
         else:
-            resolved = [letter for letter in configured_letters if letter in supported_letters]
-            for letter in ranked_letters:
-                if len(resolved) >= len(configured_letters):
-                    break
-                if letter not in resolved:
-                    resolved.append(letter)
+            resolved = fill_az_slots(configured_letters, ranked_letters)
+
+        if len(resolved) < len(configured_letters):
+            # Fewer AZs would silently build fewer racks than the test asked for; see GceAZResolver.resolve.
+            raise NoValidAvailabilityZoneError(
+                f"availability_zone '{','.join(configured_letters)}' requests {len(configured_letters)} AZ(s), "
+                f"but only {len(resolved)} ('{','.join(resolved)}') support all required instance types "
+                f"{instance_types} in every region of {region_names}. Reduce availability_zone, drop a region, "
+                f"or use instance types available in more AZs."
+            )
 
         new_value = ",".join(resolved)
         original_value = self._params.get("availability_zone")
@@ -203,8 +212,12 @@ class AZResolver:
             # chasing a capacity problem that does not exist: the configured AZ may be genuinely
             # unsupported for the required types, or it may be perfectly valid and merely outranked on
             # spot placement score because `spot_score_overrides_configured_az` is on.
-            dropped = [letter for letter in configured_letters if letter not in supported_letters]
-            if dropped:
+            dropped = [
+                letter for letter in configured_letters if letter != AZ_WILDCARD and letter not in supported_letters
+            ]
+            if wildcard and not dropped:
+                LOGGER.info("AZResolver: availability_zone '%s' resolved to '%s'", original_value, new_value)
+            elif dropped:
                 LOGGER.warning(
                     "AZResolver: availability_zone '%s' does not support all required "
                     "instance types %s in regions %s; replacing with '%s'",
@@ -256,12 +269,7 @@ class AZResolver:
         if self._score_may_choose_az():
             primary = supported_letters[: len(configured_letters)]
         else:
-            primary = [letter for letter in configured_letters if letter in supported_letters]
-            for letter in supported_letters:
-                if len(primary) >= len(configured_letters):
-                    break
-                if letter not in primary:
-                    primary.append(letter)
+            primary = fill_az_slots(configured_letters, supported_letters)
 
         if not primary:
             return [configured_letters]
@@ -500,7 +508,7 @@ class AZResolver:
         """
         common: set[str] | None = None
         for region in region_names:
-            preferred_full = [f"{region}{letter}" for letter in configured_letters]
+            preferred_full = [f"{region}{letter}" for letter in configured_letters if letter != AZ_WILDCARD]
             supported_full = AwsRegion(region_name=region).get_common_availability_zones(
                 instance_types=instance_types,
                 preferred_azs=preferred_full,
@@ -617,9 +625,9 @@ class AZResolver:
         # asked for - the kind of silent narrowing the minimum is supposed to prevent, not cause. So fail
         # loudly whenever scoring leaves fewer AZs than we would otherwise have filled.
         #
-        # The bar is what was actually achievable before scoring: a config asking for more AZs than the region
-        # supports for its instance types is already truncated upstream, and that pre-existing behaviour is not
-        # ours to turn into an error. Unreachable with the default min_score=0, which never drops anything.
+        # The bar is what was achievable before scoring: a config asking for more AZs than the region supports
+        # for its instance types fails in `resolve()` with its own message. Unreachable with the default
+        # min_score=0, which never drops anything.
         required = min(len(self._configured_az_letters()), len(letters))
         if len(ranked) < required:
             raise NoValidAvailabilityZoneError(

@@ -819,13 +819,15 @@ class TestSpotPlacementScoreOrdering:
             AZResolver(params).resolve()
         assert params["availability_zone"] == "c"
 
-    def test_az_count_already_short_of_the_config_is_not_our_error(self, mock_aws_region_cls):
-        """Pre-existing truncation: fewer supported AZs than configured is not something scoring may turn fatal."""
+    def test_az_count_short_of_the_config_raises(self, mock_aws_region_cls):
+        """Fewer supported AZs than configured would build fewer racks than asked for, so it fails, as on GCE."""
         mock_aws_region_cls[1].get_common_availability_zones.return_value = ["us-east-1a", "us-east-1b"]
         params = self._spot_params(availability_zone="a,b,c", spot_placement_score_min=8)
-        with patch("sdcm.provision.aws.az_resolver.rank_az_letters_for_roles", return_value=["b", "a"]):
+        with (
+            patch("sdcm.provision.aws.az_resolver.rank_az_letters_for_roles", return_value=["b", "a"]),
+            pytest.raises(NoValidAvailabilityZoneError, match="requests 3 AZ"),
+        ):
             AZResolver(params).resolve()
-        assert params["availability_zone"] == "a,b"
 
 
 class TestDefaultAzIsNotAChoice:

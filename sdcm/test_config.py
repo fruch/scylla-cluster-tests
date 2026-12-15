@@ -14,6 +14,7 @@ import yaml
 
 from argus.client.sct.client import ArgusSCTClient
 from sdcm.keystore import KeyStore
+from sdcm.provision.common.az_wildcard import has_az_wildcard
 from sdcm.provision.common.configuration_script import ConfigurationScriptBuilder
 from sdcm.provision.common.utils import guest_firewall_needs_disabling
 from sdcm.sct_events import Severity
@@ -230,13 +231,16 @@ class TestConfig(metaclass=Singleton):
         region_name: Optional[str],
         availability_zone: Optional[str],
         amis: Optional[Dict[str, str]] = None,
+        original_availability_zone: Optional[str] = None,
     ) -> None:
-        """Save the resolved placement only when the cluster was relocated to a different region.
+        """Save the resolved placement when the cluster was relocated to a different region, or when the
+        configured AZ had a wildcard - a later step would otherwise resolve it again, maybe to another AZ.
 
         ``original_region`` / ``region_name`` are the full (space-joined) region lists, so a relocation
         of any DC - not only the first - is detected.
         """
-        if region_name and original_region and region_name != original_region:
+        relocated = region_name and original_region and region_name != original_region
+        if relocated or (region_name and has_az_wildcard(original_availability_zone)):
             cls.write_resolved_placement(
                 test_id, region_name=region_name, availability_zone=availability_zone, amis=amis
             )

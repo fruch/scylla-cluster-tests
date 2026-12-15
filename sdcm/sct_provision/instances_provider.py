@@ -15,6 +15,7 @@ import logging
 from typing import Any, List
 
 from sdcm.provision import provisioner_factory
+from sdcm.provision.common.az_wildcard import resolve_backend_az_wildcards
 from sdcm.provision.common.fallback import is_region_fallback_enabled
 from sdcm.provision.common.spot_outcome import record_spot_provision_outcome
 from sdcm.provision.gce import region_fallback as gce_region_fallback
@@ -183,6 +184,7 @@ def provision_sct_resources(params: SCTConfiguration, test_config: TestConfig, *
     if params.get("cluster_backend") == "gce":
         _provision_gce_resources(params, test_config, provision_once)
     else:
+        resolve_backend_az_wildcards(params)
         provision_once()
 
 

@@ -15,6 +15,7 @@ import logging
 import random
 from typing import Callable, Iterator
 
+from sdcm.provision.common.az_wildcard import AZ_WILDCARD, fill_az_slots, has_az_wildcard
 from sdcm.provision.common.fallback import is_spot_capacity_scoring_enabled
 from sdcm.provision.gce.capacity_advisor import rank_regions, rank_zone_letters_for_roles
 from sdcm.provision.gce.constants import SUPPORTED_GCE_REGIONS
@@ -126,23 +127,27 @@ class GceAZResolver:
         Raises `NoValidAvailabilityZoneError` when no zone letter is valid in every region, or
         when fewer zones are valid than the configuration asks for - the zone count sets
         `racks_count`, so returning fewer would silently change the cluster topology.
+        A wildcard entry (`*`) is filled from the same ranked pool, and is resolved even with the filter
+        disabled; a lone `*` takes the same path as an unset value.
         """
-        if not self._params.get("pre_filter_unavailable_availability_zones"):
+        wildcard = has_az_wildcard(self._params.get("availability_zone"))
+        if not self._params.get("pre_filter_unavailable_availability_zones") and not wildcard:
             LOGGER.info("Upfront zone filter disabled; skipping GceAZResolver.resolve()")
             return
 
         machine_types = self.required_machine_types()
-        if not machine_types:
-            LOGGER.info("No machine types declared; skipping zone filter")
-            return
-
         region_names = self._region_names()
-        if not region_names:
-            LOGGER.info("No region configured; skipping zone filter")
+        if not machine_types or not region_names:
+            if wildcard:
+                raise NoValidAvailabilityZoneError(
+                    f"availability_zone '{self._params.get('availability_zone')}' has a wildcard, but no "
+                    f"{'region' if machine_types else 'machine type'} is configured to pick a zone for"
+                )
+            LOGGER.info("No machine types or region declared; skipping zone filter")
             return
 
         configured_letters = self._configured_az_letters()
-        if not configured_letters:
+        if configured_letters in ([], [AZ_WILDCARD]):
             valid_letters = self._discover_valid_zone_letters(region_names, machine_types)
             if not valid_letters:
                 raise NoValidAvailabilityZoneError(self._build_no_zone_error(region_names, machine_types))
@@ -169,12 +174,7 @@ class GceAZResolver:
         if self._score_may_choose_az():
             resolved = ranked_letters[: len(configured_letters)]
         else:
-            resolved = [letter for letter in configured_letters if letter in supported_letters]
-            for letter in ranked_letters:
-                if len(resolved) >= len(configured_letters):
-                    break
-                if letter not in resolved:
-                    resolved.append(letter)
+            resolved = fill_az_slots(configured_letters, ranked_letters)
 
         if len(resolved) < len(configured_letters):
             # `availability_zone: 'b,c,d'` asks for three racks, one per zone. Handing back two
@@ -196,8 +196,12 @@ class GceAZResolver:
             # Two different reasons land here, and saying the wrong one sends whoever reads this log chasing a
             # machine-type problem that does not exist: the configured zone may be genuinely unsupported for
             # the required types, or perfectly valid and merely outranked on obtainability.
-            dropped = [letter for letter in configured_letters if letter not in supported_letters]
-            if dropped:
+            dropped = [
+                letter for letter in configured_letters if letter != AZ_WILDCARD and letter not in supported_letters
+            ]
+            if wildcard and not dropped:
+                LOGGER.info("GceAZResolver: availability_zone '%s' resolved to '%s'", original_value, new_value)
+            elif dropped:
                 LOGGER.warning(
                     "GceAZResolver: availability_zone '%s' does not support all required "
                     "machine types %s in regions %s; replacing with '%s'",
@@ -490,7 +494,7 @@ class GceAZResolver:
         """
         common: set[str] | None = None
         for region in region_names:
-            preferred_full = [f"{region}-{letter}" for letter in configured_letters]
+            preferred_full = [f"{region}-{letter}" for letter in configured_letters if letter != AZ_WILDCARD]
             resolver = GceZoneResolver()
             supported_full = resolver.get_common_zones(
                 region=region,

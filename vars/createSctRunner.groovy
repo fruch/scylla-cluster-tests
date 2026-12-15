@@ -16,18 +16,11 @@ def call(Map params, Integer test_duration, String region) {
     def test_name_arg = params.test_name ? "--test-name " + groovy.json.JsonOutput.toJson(params.test_name) : ""
 
     // NOTE: EKS jobs have 'availability_zone' be defined as 'a,b'
-    //       So, just pick up the first one for the SCT runner in such a case.
-    def availability_zone = ""
-    def availability_zone_arg = ""
-    if ( params.availability_zone.contains(',') ) {
-        availability_zone = params.availability_zone[0]
-    } else {
-        availability_zone = params.availability_zone
-    }
-
-    if ( availability_zone ) {
-        availability_zone_arg = "--availability-zone " + availability_zone
-    }
+    //       So, just pick up the first named one for the SCT runner in such a case.
+    // A wildcard ('*') is never passed: hydra.sh runs the command through eval, which drops the
+    // quotes and globs it. Without the option the runner reads the AZ from the config instead.
+    def availability_zone = params.availability_zone.split(',').collect { it.trim() }.find { it && it != '*' } ?: ""
+    def availability_zone_arg = availability_zone ? "--availability-zone " + availability_zone : ""
 
     if ( params.backend.equals("azure") ) {
         region_zone_arg = "--region " + params.azure_region_name

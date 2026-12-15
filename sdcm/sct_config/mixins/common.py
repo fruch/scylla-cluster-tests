@@ -76,7 +76,11 @@ class CommonConfigMixin(BaseModel):
     )
     availability_zone: String = SctField(
         description="""Availability zone to use. Specify multiple (comma separated) to deploy resources to multi az (works on AWS).
-              "Same for multi-region scenario.""",
+              "Same for multi-region scenario.
+              An entry of '*' lets the backend pick that zone: '*' is one zone, '*,*,*' is three distinct
+              zones, 'a,*' keeps 'a' and picks a second one. On AWS and GCE the pick follows the spot capacity
+              score when spot capacity scoring is enabled, and several zones need simulated_racks: 0. Azure and
+              OCI take a single '*': no zone on Azure (Azure places the VMs), AD 'a' on OCI.""",
     )
     billing_project: String = SctField(
         description="""Billing project for the test run. Used for cost tracking and reporting""",

@@ -152,7 +152,7 @@ agent:
 
 ## **availability_zone** / SCT_AVAILABILITY_ZONE
 
-Availability zone to use. Specify multiple (comma separated) to deploy resources to multi az (works on AWS).<br>"Same for multi-region scenario.
+Availability zone to use. Specify multiple (comma separated) to deploy resources to multi az (works on AWS).<br>"Same for multi-region scenario.<br>An entry of '*' lets the backend pick that zone: '*' is one zone, '*,*,*' is three distinct<br>zones, 'a,*' keeps 'a' and picks a second one. On AWS and GCE the pick follows the spot capacity<br>score when spot capacity scoring is enabled, and several zones need [`simulated_racks`](#simulated_racks): 0. Azure and<br>OCI take a single '*': no zone on Azure (Azure places the VMs), AD 'a' on OCI.
 
 **default:** N/A
 

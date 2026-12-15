@@ -119,6 +119,7 @@ from sdcm.provision.aws.utils import terminate_stray_test_instances
 from sdcm.provision.azure.kms_provider import AzureKmsProvider
 from sdcm.provision.azure.provisioner import AzureProvisioner
 from sdcm.provision.azure.utils import azure_provisioner_config
+from sdcm.provision.common.az_wildcard import resolve_backend_az_wildcards
 from sdcm.provision.common.fallback import is_az_fallback_enabled, is_region_fallback_enabled
 from sdcm.provision.common.oracle import (
     ORACLE_IMAGE_PARAMS,
@@ -1950,6 +1951,7 @@ class ClusterTester(unittest.TestCase):
             )
 
     def get_cluster_azure(self, loader_info, db_info, monitor_info):
+        resolve_backend_az_wildcards(self.params)
         regions = self.params.get("azure_region_name")
         test_id = str(TestConfig().test_id())
         provisioners: List[AzureProvisioner] = []
@@ -2043,6 +2045,7 @@ class ClusterTester(unittest.TestCase):
         )
 
     def get_cluster_oci(self, loader_info, db_info, monitor_info):
+        resolve_backend_az_wildcards(self.params)
         regions = self.params.get("oci_region_name")
         if isinstance(regions, str):
             regions = [regions]

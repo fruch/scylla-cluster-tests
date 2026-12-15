@@ -39,6 +39,7 @@ from sdcm.keystore import KeyStore
 from sdcm.provision.aws.capacity_errors import RegionAMINotFoundError
 from sdcm.provision.aws.capacity_reservation import SCTCapacityReservation
 from sdcm.provision.aws.dedicated_host import SCTDedicatedHosts
+from sdcm.provision.common.az_wildcard import has_az_wildcard, split_az
 from sdcm.provision.common.oracle import ORACLE_IMAGE_PARAMS, ORACLE_USER_PREFIX_SUFFIX
 from sdcm.provision.network_configuration import azure_network_interfaces, ssh_connection_ip_type
 from sdcm.remote import LOCALRUNNER, shell_script_cmd
@@ -1928,6 +1929,7 @@ class SCTConfiguration(*CONFIG_GROUPS):
 
         self._verify_migrator_source_params()
         self._verify_emr_spark_mode()
+        self._validate_availability_zone_wildcard(backend)
 
         if (nvme_test_type := self.get("nvme_self_test_type")) not in (1, 2):
             raise ValueError(f"nvme_self_test_type must be 1 (short) or 2 (extended), got {nvme_test_type!r}")
@@ -2383,6 +2385,34 @@ class SCTConfiguration(*CONFIG_GROUPS):
                     f"  nemesis_class_name: {class_names}\n"
                     f"  nemesis_seed:       {seeds}"
                 )
+
+    def _validate_availability_zone_wildcard(self, backend: str) -> None:
+        """A `*` in `availability_zone` is resolved only by the AWS, GCE, Azure and OCI provisioning paths.
+
+        Everything else reads the value as a literal zone, some of it before any resolver runs: k8s, xcloud,
+        EMR, and AWS dedicated hosts, which are reserved while the configuration loads.
+        """
+        if not has_az_wildcard(self.get("availability_zone")):
+            return
+        unsupported = []
+        if backend not in ("aws", "gce", "azure", "oci"):
+            unsupported.append(f"the '{backend}' backend")
+        if self.get("use_dedicated_host"):
+            unsupported.append("use_dedicated_host")
+        if self.get("emr_release_label"):
+            unsupported.append("EMR (emr_release_label)")
+        if len(split_az(self.get("availability_zone"))) > 1:
+            # Azure and OCI provisioners put a whole region in one zone.
+            if backend in ("azure", "oci"):
+                unsupported.append(f"several zones on the '{backend}' backend (use a single '*')")
+            # With simulated_racks every node is placed in the first zone, so asking for several is pointless.
+            if self.get("simulated_racks"):
+                unsupported.append(f"simulated_racks: {self.get('simulated_racks')} (set simulated_racks: 0)")
+        if unsupported:
+            raise ValueError(
+                f"availability_zone '{self.get('availability_zone')}' has a wildcard ('*'), which is not supported "
+                f"with {', '.join(unsupported)}. Name the availability zones instead."
+            )
 
     def _validate_number_of_db_nodes_divides_by_az_number(self):
         if self.get("cluster_backend").startswith("k8s"):

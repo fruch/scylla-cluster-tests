@@ -63,6 +63,7 @@ from sct_ssh import ssh_run_cmd
 from sdcm.cluster_docker import AIO_MAX_NR_RECOMMENDED_VALUE
 from sdcm.keystore import KeyStore, materialize_ssh_key
 from sdcm.node_exporter_setup import NodeExporterSetup
+from sdcm.provision.common.az_wildcard import named_az_letters
 from sdcm.provision.common.utils import apply_cve_2026_98432_mitigation
 from sdcm.provision.network_configuration import DEFAULT_AZURE_SUBNET_NAME, azure_ipv6_enabled
 from sdcm.provision.oci.constants import TAG_NAMESPACE
@@ -641,7 +642,10 @@ class AwsSctRunner(SctRunner):
     def __init__(self, region_name: str, availability_zone: str, params: SCTConfiguration):
         availability_zone = availability_zone or params.get("availability_zone")
         assert availability_zone, "Availability zone is required for AWS"
-        availability_zone = availability_zone.split(",")[0]  # in case multiple AZs are given, take the first one
+        # Take the first named AZ. A wildcard-only value takes 'a', the AWS default before wildcards.
+        # ponytail: the runner may sit in another AZ than the cluster it drives; resolve the wildcard before
+        # runner creation if that cross-AZ traffic ever matters.
+        availability_zone = (named_az_letters(availability_zone) or ["a"])[0]
         assert len(availability_zone) == 1, f"Invalid AZ: {availability_zone}, availability-zone is one-letter a-z."
 
         super().__init__(region_name=region_name, availability_zone=availability_zone, params=params)
@@ -1020,7 +1024,8 @@ class GceSctRunner(SctRunner):
     def __init__(self, region_name: str, availability_zone: str, params: SCTConfiguration):
         availability_zone = availability_zone or params.get("availability_zone") or random_zone(region_name)
         assert availability_zone, "Availability zone is required for GCE"
-        availability_zone = availability_zone.split(",")[0]  # in case multiple AZs are given, take the first one
+        # Take the first named zone, or a random one for a wildcard-only value (see AwsSctRunner).
+        availability_zone = (named_az_letters(availability_zone) or [random_zone(region_name)])[0]
         assert len(availability_zone) == 1, f"Invalid AZ: {availability_zone}, availability-zone is one-letter a-z."
 
         super().__init__(region_name=region_name, availability_zone=availability_zone, params=params)
@@ -1494,7 +1499,8 @@ class OciSctRunner(SctRunner):
     def __init__(self, region_name: str, availability_zone: str, params: SCTConfiguration):
         availability_zone = availability_zone or (params.get("availability_zone") if params else "")
         assert availability_zone, "Availability zone is required for OCI"
-        availability_zone = availability_zone.split(",")[0]  # in case multiple AZs are given, take the first one
+        # Take the first named AD, or 'a' for a wildcard-only value (see AwsSctRunner).
+        availability_zone = (named_az_letters(availability_zone) or ["a"])[0]
 
         super().__init__(region_name=region_name, availability_zone=availability_zone, params=params)
         self.oci_service = OciService()

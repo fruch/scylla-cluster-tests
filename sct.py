@@ -420,6 +420,7 @@ def provision_resources(backend, test_name: str, config: str):
             test_config.generate_and_save_agent_api_key()
 
         original_region = " ".join(params.region_names) if params.region_names else None
+        original_availability_zone = params.get("availability_zone")
         handoff_test_id = params.get("reuse_cluster") or test_id
 
         click.echo(f"Provision {backend} cloud resources")
@@ -431,6 +432,7 @@ def provision_resources(backend, test_name: str, config: str):
                 region_name=" ".join(params.region_names) if params.region_names else None,
                 availability_zone=params.get("availability_zone"),
                 amis={key: params.get(key) for key in params.ami_id_params if params.get(key)},
+                original_availability_zone=original_availability_zone,
             )
         elif backend in ("azure", "gce", "oci"):
             # GCE region fallback + placement handoff live inside provision_sct_resources now, so all
@@ -452,6 +454,7 @@ def provision_resources(backend, test_name: str, config: str):
                         region_name=" ".join(params.region_names) if params.region_names else None,
                         availability_zone=params.get("availability_zone"),
                         amis={key: params.get(key) for key in params.ami_id_params if params.get(key)},
+                        original_availability_zone=original_availability_zone,
                     )
                 finally:
                     params.update({"cluster_backend": original_backend})

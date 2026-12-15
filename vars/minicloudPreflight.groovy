@@ -37,6 +37,13 @@ set +e
 fail=()
 warn=()
 
+# the container and ports of this build: minicloud-<slot> on 5000+slot and 5443+slot in a slot,
+# else minicloud on 5000. The rule is get_minicloud_slot in sdcm/utils/minicloud/endpoint.py.
+NAME="minicloud\${SCT_MINICLOUD_SLOT:+-\$SCT_MINICLOUD_SLOT}"
+PORT=\$(( 5000 + \${SCT_MINICLOUD_SLOT:-0} ))
+PORTS=("\${PORT}")
+[[ -n "\${SCT_MINICLOUD_SLOT}" ]] && PORTS+=("\$(( 5443 + SCT_MINICLOUD_SLOT ))")
+
 # --- KVM -----------------------------------------------------------------------------------
 # modprobe first: after a reboot without module auto-load /dev/kvm does not exist yet, and checking
 # the device before creating it would record a failure the successful modprobe can never clear.
@@ -61,6 +68,9 @@ elif ! timeout 30 docker info >/dev/null 2>&1 ; then
 fi
 
 # --- host networking ------------------------------------------------------------------------
+# a slot has its minicloud0, routes and NAT in its own network namespace, not on the host.
+# So the host networking and firewall checks are only for a build without a slot.
+if [[ -z "\${SCT_MINICLOUD_SLOT}" ]] ; then
 # _setup_host_networking() only LOGGER.warning's when it cannot create minicloud0, so without one
 # of these two the build proceeds with every guest silently unreachable.
 # Full `inet <addr>/<prefix>` token, not a substring: '10.127.0.1' also matches 10.127.0.10/24,
@@ -92,22 +102,35 @@ if command -v firewall-cmd >/dev/null 2>&1 && ! sudo -n true 2>/dev/null ; then
         fi
     fi
 fi
+fi
 
-# --- port 5000 -----------------------------------------------------------------------------
-if ss -ltn 2>/dev/null | grep -q ':5000 ' ; then
+# --- other minicloud containers --------------------------------------------------------------
+# a build without a slot uses the fixed container minicloud, port 5000 and the host network.
+# Next to a slot, or to another build without a slot, it would break that build. The exporters
+# (minicloud-node-exporter, minicloud-<slot>-node-exporter) do not match the pattern.
+others=\$(docker ps --format '{{.Names}}' 2>/dev/null | grep -E '^minicloud(-[0-9]+)?\$' | grep -vxF "\${NAME}" | tr '\\n' ' ')
+if [[ -z "\${SCT_MINICLOUD_SLOT}" && -n "\${others}" ]] ; then
+    fail+=("another minicloud container runs on this agent (\${others% }). A build with minicloud_slots off needs the agent alone")
+fi
+
+# --- the API port (5000, or 5000+slot) and a slot's TLS port (5443+slot) --------------------
+for port in "\${PORTS[@]}" ; do
+    ss -ltn 2>/dev/null | grep -q ":\${port} " || continue
     # -f and a body match, both needed: bare `curl -s -o /dev/null` exits 0 on a 404, so any random
-    # listener on 5000 would pass for a minicloud. DescribeVpcs is also the health check
+    # listener on the port would pass for a minicloud. DescribeVpcs is also the health check
     # MinicloudManager uses - DescribeRegions answers before the API is really ready.
-    if ! docker ps --filter 'name=^minicloud\$' --format '{{.Names}}' 2>/dev/null | grep -qx minicloud ; then
+    if ! docker ps --filter "name=^\${NAME}\$" --format '{{.Names}}' 2>/dev/null | grep -qxF "\${NAME}" ; then
         # Answering the probe is not enough: it has to be OUR container. Otherwise
         # MinicloudManager.start() finds a healthy endpoint it does not own and reuses it.
-        fail+=("port 5000 is in use but no container named 'minicloud' is running - something else owns it")
-    elif timeout 10 curl -fs "http://localhost:5000/?Action=DescribeVpcs&Version=2016-11-15" 2>/dev/null | grep -q 'DescribeVpcsResponse' ; then
-        warn+=("port 5000 is already held by a responding minicloud container - it will be reused or replaced")
+        fail+=("port \${port} is in use but no container named '\${NAME}' is running - something else owns it")
+    elif [[ "\${port}" != "\${PORT}" ]] ; then
+        continue
+    elif timeout 10 curl -fs "http://localhost:\${PORT}/?Action=DescribeVpcs&Version=2016-11-15" 2>/dev/null | grep -q 'DescribeVpcsResponse' ; then
+        warn+=("port \${PORT} is already held by a responding minicloud container - it will be reused or replaced")
     else
-        fail+=("a container named 'minicloud' holds port 5000 but does not answer DescribeVpcs - it is wedged; remove it with 'docker rm -f minicloud'")
+        fail+=("a container named '\${NAME}' holds port \${PORT} but does not answer DescribeVpcs - it is wedged; remove it with 'docker rm -f \${NAME}'")
     fi
-fi
+done
 
 # --- environment ---------------------------------------------------------------------------
 # hydra.sh does `id -u "\${USER}"` under `set -eo pipefail`, so an unset USER on a
@@ -130,11 +153,12 @@ if [[ -n "\${ws_free}" && "\${ws_free}" -lt ${minWorkspaceGib} ]] ; then
 fi
 
 # --- warn-only -----------------------------------------------------------------------------
-if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx minicloud ; then
-    warn+=("a container named 'minicloud' already exists - it will be replaced")
+if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qxF "\${NAME}" ; then
+    warn+=("a container named '\${NAME}' already exists - it will be replaced")
 fi
 stale_qemu=\$(pgrep -c qemu-system-x86_64 2>/dev/null)
-if [[ -n "\${stale_qemu}" && "\${stale_qemu}" -gt 0 ]] ; then
+# in a slot, the guests of the other slots are expected
+if [[ -z "\${SCT_MINICLOUD_SLOT}" && -n "\${stale_qemu}" && "\${stale_qemu}" -gt 0 ]] ; then
     warn+=("\${stale_qemu} qemu-system-x86_64 process(es) already running - they eat the RAM this build needs, and on a shared box may not be ours")
 fi
 mem_avail=\$(awk '/MemAvailable/ {print int(\$2/1048576)}' /proc/meminfo 2>/dev/null)

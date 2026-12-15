@@ -448,6 +448,7 @@ class LongevityPipelineTest:
 STUB_DOCKER_SCRIPT = """#!/usr/bin/env bash
 case "$1" in
     images) echo "stub-image-id" ;;
+    inspect) [[ -n "$STUB_DOCKER_RUNNING" ]] && echo true ;;
     pull) echo "stub: pull skipped, no real registry access in unit tests" ;;
     --help) echo "stub docker cli" ;;
     *) exit 0 ;;
@@ -480,6 +481,8 @@ class TestHydraSh:
         for name in os.environ:
             if any(name.startswith(prefix) for prefix in ["SCT_", "AWS_", "GOOGLE_"]):
                 self.monkeypatch.delenv(name)
+        self.monkeypatch.delenv("HYDRA_NETWORK", raising=False)
+        self.monkeypatch.delenv("STUB_DOCKER_RUNNING", raising=False)
 
         self.monkeypatch.setenv("PATH", stub_docker_bin_dir + os.pathsep + os.environ["PATH"])
 
@@ -544,17 +547,39 @@ class TestHydraSh:
         assert not errors, f"Case: {cmd}\nReturned:\n{result}\nFound following errors:\n" + ("\n".join(errors))
 
     @pytest.mark.parametrize(
-        "hydra_network, expected, not_expected",
+        "env, command, expected, not_expected",
         [
-            ("", "--net=host", "--net=container:"),
-            ("container:minicloud-3", "-e HYDRA_NETWORK=container:minicloud-3", "--net=host"),
+            ({"HYDRA_NETWORK": ""}, "version", "--net=host", "--net=container:"),
+            ({"HYDRA_NETWORK": "container:minicloud-3"}, "version", "--net=container:minicloud-3", "--net=host"),
+            (
+                {"SCT_MINICLOUD_SLOT": "3", "STUB_DOCKER_RUNNING": "1"},
+                "version",
+                "--net=container:minicloud-3 -e HYDRA_NETWORK=container:minicloud-3",
+                "--net=host",
+            ),
+            (
+                {"SCT_MINICLOUD_SLOT": "3", "STUB_DOCKER_RUNNING": "1"},
+                "start-minicloud",
+                "--net=host",
+                "--net=container:",
+            ),
+            ({"SCT_MINICLOUD_SLOT": "3"}, "version", "minicloud-3 is not running", "--net=container:"),
+            ({"SCT_MINICLOUD_SLOT": "3"}, "run-test artifacts_test", "ERROR: minicloud-3 is not running", "--net="),
+            ({"SCT_MINICLOUD_SLOT": "3"}, "provision-resources", "ERROR: minicloud-3 is not running", "--net="),
         ],
+        ids=["host", "explicit", "slot-running", "slot-start", "slot-stopped", "stopped-run-test", "stopped-provision"],
     )
-    def test_hydra_network(self, hydra_network, expected, not_expected):
-        """HYDRA_NETWORK puts the hydra container in another one's namespace, e.g. a minicloud slot's."""
-        self.monkeypatch.setenv("HYDRA_NETWORK", hydra_network)
+    def test_hydra_network(self, env, command, expected, not_expected):
+        """The hydra container joins a running slot's namespace, but not for start-minicloud.
+
+        Without the slot's container, the commands that need the guests fail, the others use the host network.
+        """
+        # hydra.sh needs USER and CI does not set it
+        self.monkeypatch.setenv("USER", "root")
+        for name, value in env.items():
+            self.monkeypatch.setenv(name, value)
         result = self.cmd_runner.run(
-            sct_abs_path("docker/env/hydra.sh") + " --dry-run-hydra version", ignore_status=True
+            sct_abs_path("docker/env/hydra.sh") + f" --dry-run-hydra {command}", ignore_status=True
         )
         assert expected in result.stdout
         assert not_expected not in result.stdout

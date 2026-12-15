@@ -195,15 +195,26 @@ def test_start_uses_configured_container_name(tmp_path):
     assert cmd[cmd.index("--name") + 1] == "minicloud-second"
 
 
-@pytest.mark.parametrize("own_netns", [False, True])
-def test_start_network_mode(tmp_path, own_netns):
-    """In its own namespace the container publishes only its API port and leaves the host network alone."""
+@pytest.mark.parametrize(
+    "own_netns, slot, backend", [(False, None, "aws"), (True, None, "aws"), (True, 3, "aws"), (True, None, "azure")]
+)
+def test_start_network_mode(tmp_path, own_netns, slot, backend):
+    """In its own namespace the container publishes its API port on localhost only, and its TLS port in a slot or on Azure."""
+    tls = slot is not None or backend == "azure"
     manager = MinicloudManager(
         config=MinicloudConfig(
-            state_dir=str(tmp_path), log_file=str(tmp_path / "minicloud.log"), port=5003, own_netns=own_netns
+            state_dir=str(tmp_path),
+            log_file=str(tmp_path / "minicloud.log"),
+            port=5003,
+            tls_port=5446,
+            own_netns=own_netns,
+            slot=slot,
+            backend=backend,
         )
     )
     with (
+        patch.object(MinicloudManager, "_setup_azure_credentials"),
+        patch.object(MinicloudManager, "_wait_for_azure_tls"),
         patch.object(MinicloudManager, "is_endpoint_healthy", return_value=False),
         patch.object(MinicloudManager, "_wait_for_health"),
         patch.object(MinicloudManager, "_start_log_streaming"),
@@ -217,7 +228,11 @@ def test_start_network_mode(tmp_path, own_netns):
     assert host_networking.called is not own_netns
     assert ("--network" in cmd) is not own_netns
     if own_netns:
-        assert cmd[cmd.index("--publish") + 1] == "5003:5003"
+        published = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--publish"]
+        assert published == ["127.0.0.1:5003:5003"] + (["127.0.0.1:5446:5446"] if tls else [])
+        assert ("--tls-port" in cmd) is tls
+        assert cmd[cmd.index("--guest-http-port") + 1] == "5980"
+        assert cmd[cmd.index("--guest-tls-port") + 1] == "5981"
         assert cmd[cmd.index("--sysctl") + 1] == "net.ipv4.ip_forward=1"
         assert "--setup-netns" in cmd
         assert cmd[cmd.index("--vpc-routes") + 1] == "10.160.0.0/11,172.31.0.0/16"
@@ -1017,6 +1032,35 @@ def test_host_node_exporter_start_timeout_is_not_fatal():
     ):
         real_start_host_node_exporter()
     mock_run.assert_called_once()
+
+
+def test_slot_exporter_joins_the_slot_namespace():
+    """A slot needs its own node_exporter in its namespace, also when the host already serves port 9100."""
+    with (
+        patch("sdcm.utils.minicloud.manager.socket.create_connection"),
+        patch("sdcm.utils.minicloud.manager.subprocess.run", return_value=MagicMock(returncode=0)) as mock_run,
+    ):
+        real_start_host_node_exporter("minicloud-3-node-exporter", net="container:minicloud-3")
+    cmd = mock_run.call_args.args[0]
+    assert cmd[:5] == ["docker", "run", "-d", "--name", "minicloud-3-node-exporter"]
+    assert {"--net=container:minicloud-3", "--pid=host", "--path.rootfs=/host"} <= set(cmd)
+
+
+def test_own_netns_never_touches_the_shared_exporter(tmp_path):
+    """A slot starts and removes only its own exporter, never the host one of a run without a slot."""
+    manager = MinicloudManager(
+        config=MinicloudConfig(state_dir=str(tmp_path), own_netns=True, container_name="minicloud-3")
+    )
+    with (
+        patch("sdcm.utils.minicloud.manager.start_host_node_exporter") as start_exporter,
+        patch("sdcm.utils.minicloud.manager.stop_host_node_exporter") as stop_exporter,
+        patch("sdcm.utils.minicloud.manager.subprocess.run"),
+        patch.object(MinicloudManager, "_start_container"),
+    ):
+        manager.start()
+        manager.stop()
+    start_exporter.assert_called_once_with("minicloud-3-node-exporter", net="container:minicloud-3")
+    stop_exporter.assert_called_once_with("minicloud-3-node-exporter")
 
 
 def test_failed_start_removes_the_host_node_exporter(tmp_path):

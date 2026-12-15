@@ -389,6 +389,7 @@ concerns first, then one page per backend, then one per test type.
 | [`minicloud_scylla_overcommitted_cpu`](configuration_options/minicloud.md#minicloud_scylla_overcommitted_cpu) | `SCT_MINICLOUD_SCYLLA_OVERCOMMITTED_CPU` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_scylla_reserve_memory`](configuration_options/minicloud.md#minicloud_scylla_reserve_memory) | `SCT_MINICLOUD_SCYLLA_RESERVE_MEMORY` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_skip_memory_check`](configuration_options/minicloud.md#minicloud_skip_memory_check) | `SCT_MINICLOUD_SKIP_MEMORY_CHECK` | [Minicloud](configuration_options/minicloud.md) |
+| [`minicloud_slot`](configuration_options/minicloud.md#minicloud_slot) | `SCT_MINICLOUD_SLOT` | [Minicloud](configuration_options/minicloud.md) |
 | [`minicloud_state_dir`](configuration_options/minicloud.md#minicloud_state_dir) | `SCT_MINICLOUD_STATE_DIR` | [Minicloud](configuration_options/minicloud.md) |
 | [`minimum_nemesis_to_execute`](configuration_options/longevity-tests.md#minimum_nemesis_to_execute) | `SCT_MINIMUM_NEMESIS_TO_EXECUTE` | [Longevity tests](configuration_options/longevity-tests.md) |
 | [`monitor_branch`](configuration_options/monitoring-events-and-reporting.md#monitor_branch) | `SCT_MONITOR_BRANCH` | [Monitoring, events and reporting](configuration_options/monitoring-events-and-reporting.md) |

@@ -145,7 +145,8 @@ class MinicloudConfigMixin(BaseModel):
         "Its TUN, guest routes and NAT are then private to it, so several runs can share one host, "
         "each with its own minicloud_container_name and endpoint port. The guests are reachable only "
         "from inside that namespace: run SCT through hydra with HYDRA_NETWORK=container:<name>. "
-        "SCT starts minicloud with --setup-netns, which needs a minicloud image that has that flag (scylladb/minicloud#472)",
+        "Set it and minicloud_container_name in the environment, not in a yaml: vector reads only the environment. "
+        "SCT starts minicloud with --setup-netns, which needs minicloud 0.20.0 or later. A minicloud_slot sets it",
     )
     minicloud_regions: StringOrList = SctField(
         description="Narrow the AWS regions minicloud prepares (default: every SCT-supported region; "
@@ -174,6 +175,12 @@ class MinicloudConfigMixin(BaseModel):
         description="Skip the conservative host-memory preflight gate — for development machines "
         "whose owner knows the workload's real footprint; an oversized test then dies mid-run as "
         "a container OOM kill (exit 137)",
+    )
+    minicloud_slot: OptionalPositiveInt = SctField(
+        description="Slot of this run on a host that runs several minicloud tests at once, from 1 to 99. "
+        "Slot N turns minicloud on and gives the container name minicloud-N, its own network namespace, "
+        "the API port 5000+N and the TLS port 5443+N. A slot with another minicloud_container_name is an "
+        "error. Jenkins sets it on lab agents. scripts/run-minicloud-test.sh -s sets it locally",
     )
     minicloud_state_dir: String = SctField(
         description="Where minicloud keeps its image cache, per-instance disks and minicloud.log — "

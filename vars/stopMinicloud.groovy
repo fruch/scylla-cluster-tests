@@ -46,10 +46,15 @@ if [[ -n "\$(cat sct_runner_ip 2>/dev/null)" ]] ; then
     exit 0
 fi
 
-if ! docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx minicloud ; then
-    echo "no minicloud container to stop"
+# the container of this build: minicloud-<slot> in a slot, else minicloud. The rule is
+# get_minicloud_slot in sdcm/utils/minicloud/endpoint.py.
+NAME="minicloud\${SCT_MINICLOUD_SLOT:+-\$SCT_MINICLOUD_SLOT}"
+EXPORTER="\${NAME}-node-exporter"
+
+if ! docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qxF "\${NAME}" ; then
+    echo "no \${NAME} container to stop"
     # a start that failed before the minicloud container ran can still leave the exporter (SCT-1719)
-    docker rm -f minicloud-node-exporter 2>/dev/null || true
+    docker rm -f "\${EXPORTER}" 2>/dev/null || true
     exit 0
 fi
 
@@ -62,7 +67,7 @@ fi
 # archived below, so a stale sibling subdir left by an older build never ships either.
 rm -rf ./${logsDir}
 mkdir -p ./${logsDir}
-docker logs --tail 5000 minicloud > ./${logsDir}/minicloud-container.log 2>&1
+docker logs --tail 5000 "\${NAME}" > ./${logsDir}/minicloud-container.log 2>&1
 echo "--- last 50 lines of the minicloud container log ---"
 tail -50 ./${logsDir}/minicloud-container.log
 
@@ -77,15 +82,34 @@ tail -50 ./${logsDir}/minicloud-container.log
 # not StartedAt, so a restart of the same container does not drop the guests launched before it.
 # If the time cannot be read, fall back to collecting everything rather than nothing.
 MINICLOUD_MOUNT_TEMPLATE='{{range .Mounts}}{{if eq .Destination "/root/.cache/minicloud"}}{{.Source}}{{end}}{{end}}'
-MINICLOUD_STATE_DIR="\$(docker inspect minicloud --format "\${MINICLOUD_MOUNT_TEMPLATE}" 2>/dev/null)"
+MINICLOUD_STATE_DIR="\$(docker inspect "\${NAME}" --format "\${MINICLOUD_MOUNT_TEMPLATE}" 2>/dev/null)"
 RUN_START_MARKER="\$(mktemp)"
-trap 'rm -f "\${RUN_START_MARKER}"' EXIT
-MINICLOUD_CREATED="\$(docker inspect minicloud --format '{{.Created}}' 2>/dev/null)"
+SLOT_LOG="\$(mktemp)"
+trap 'rm -f "\${RUN_START_MARKER}" "\${SLOT_LOG}"' EXIT
+MINICLOUD_CREATED="\$(docker inspect "\${NAME}" --format '{{.Created}}' 2>/dev/null)"
 touch -d "\${MINICLOUD_CREATED:-@0}" "\${RUN_START_MARKER}" 2>/dev/null || touch -d @0 "\${RUN_START_MARKER}"
+# All slots share instances/, so in a slot collect only the guests named in the log of its own
+# container, even when their files are already gone (terminated GCE guests). Only if the log shows
+# no guest start at all, collect by time only, as without a slot.
+if [[ -n "\${SCT_MINICLOUD_SLOT}" ]] ; then
+    docker logs "\${NAME}" > "\${SLOT_LOG}" 2>&1
+fi
 if [[ -d "\${MINICLOUD_STATE_DIR}/instances" ]] ; then
+    serials=()
+    slot_serials=()
     for serial in "\${MINICLOUD_STATE_DIR}"/instances/*/serial.log ; do
         [[ -f "\$serial" ]] || continue
         [[ "\$serial" -nt "\${RUN_START_MARKER}" ]] || continue
+        serials+=("\$serial")
+        instance_id="\$(basename "\$(dirname "\$serial")")"
+        if [[ -s "\${SLOT_LOG}" ]] && grep -qF -- "\${instance_id}" "\${SLOT_LOG}" ; then
+            slot_serials+=("\$serial")
+        fi
+    done
+    if [[ \${#slot_serials[@]} -gt 0 ]] || grep -q 'spawning QEMU' "\${SLOT_LOG}" ; then
+        serials=("\${slot_serials[@]}")
+    fi
+    for serial in "\${serials[@]}" ; do
         instance_id="\$(basename "\$(dirname "\$serial")")"
         cp "\$serial" "./${logsDir}/minicloud-serial-\${instance_id}.log"
     done
@@ -99,14 +123,15 @@ if [[ "${keepGuests}" == "true" ]] ; then
     # post_behavior_* settings asked to keep. Left running, and left for the next build's
     # minicloudReclaim to collect - so "keep" on a shared agent means "until the next build".
     echo "post_behavior_* asks to keep the nodes: leaving the minicloud container and its guests running"
-    echo "inspect with: docker logs minicloud ; ssh into the guests from this agent"
+    echo "inspect with: docker logs \${NAME} ; ssh into the guests from this agent"
     exit 0
 fi
 
-# Kills the emulator and every guest inside it.
-docker rm -f minicloud
+# Stop gracefully first, so that minicloud stops its guests and removes their instance dirs
+docker stop -t 120 "\${NAME}"
+docker rm -f "\${NAME}"
 # started next to minicloud on lab agents to serve the host metrics (SCT-1719)
-docker rm -f minicloud-node-exporter 2>/dev/null || true
+docker rm -f "\${EXPORTER}" 2>/dev/null || true
 
 # Leave ~/.cache/minicloud/amis alone: it is the expensive, reusable part. See minicloudReclaim.
 exit 0

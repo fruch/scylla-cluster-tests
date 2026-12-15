@@ -111,7 +111,15 @@ from sdcm.utils.gce_utils import (
     get_gce_compute_regions_client,
     get_gce_image_tags,
 )
-from sdcm.utils.minicloud.endpoint import AZURE_BACKENDS, MinicloudActivationError, get_minicloud_azure_endpoint
+from sdcm.utils.minicloud.endpoint import (
+    AZURE_BACKENDS,
+    MinicloudActivationError,
+    get_minicloud_azure_endpoint,
+    get_minicloud_endpoint,
+    get_minicloud_netns_container,
+    get_minicloud_slot,
+    get_minicloud_tls_endpoint,
+)
 from sdcm.utils.nested_env_key import NESTED_ENV_SEPARATORS
 from sdcm.utils.operations_thread import ConfigParams
 from sdcm.utils.vector_store_utils import is_vector_store_source_build
@@ -595,6 +603,25 @@ class SCTConfiguration(*CONFIG_GROUPS):
             raise MinicloudActivationError(
                 "minicloud for the azure backend is activated by exporting SCT_MINICLOUD_ENDPOINT_URL, "
                 "minicloud_endpoint_url in a yaml alone is not supported"
+            )
+
+        # fail at config load if the slot is out of range or does not match the endpoints
+        if (slot := get_minicloud_slot(self)) is not None:
+            if not os.environ.get("SCT_MINICLOUD_SLOT"):
+                raise ValueError(
+                    f"minicloud_slot={slot} is set without SCT_MINICLOUD_SLOT: hydra, vector and the Jenkins "
+                    "steps read the slot from the environment only. Export SCT_MINICLOUD_SLOT instead"
+                )
+            get_minicloud_endpoint(self)
+            get_minicloud_tls_endpoint()
+
+        # Vector reads only the environment, so the environment and the config must give the same
+        # container. A container name that does not match the slot also fails here
+        if (container := get_minicloud_netns_container(self)) != get_minicloud_netns_container():
+            raise ValueError(
+                f"minicloud runs in the network namespace of {container}, but vector cannot see it: vector reads "
+                "minicloud_own_netns and minicloud_container_name from the environment only. "
+                f"Export SCT_MINICLOUD_OWN_NETNS=true and SCT_MINICLOUD_CONTAINER_NAME={container}"
             )
 
         # All keystore sources are now merged, so export them before any of the

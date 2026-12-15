@@ -45,6 +45,7 @@ from sdcm.utils.minicloud.endpoint import (
     MINICLOUD_AZURE_TENANT,
     MinicloudActivationError,
     get_minicloud_azure_endpoint,
+    is_minicloud_active,
 )
 
 if TYPE_CHECKING:
@@ -118,7 +119,7 @@ class AzureService(metaclass=Singleton):
         if endpoint := get_minicloud_azure_endpoint():
             return endpoint
 
-        if os.environ.get("SCT_MINICLOUD_ENDPOINT_URL") and os.environ.get("SCT_CLUSTER_BACKEND") in AZURE_BACKENDS:
+        if is_minicloud_active() and os.environ.get("SCT_CLUSTER_BACKEND") in AZURE_BACKENDS:
             raise MinicloudActivationError(
                 "minicloud is active for the azure backend but AZURE_ENDPOINT_URL is not exported: refusing to build "
                 "a real Azure client (start-minicloud or ensure_minicloud_ready must run first)"

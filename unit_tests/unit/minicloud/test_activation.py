@@ -21,6 +21,8 @@ from sdcm.utils.minicloud.endpoint import (
     MINICLOUD_PORT,
     MinicloudActivationError,
     get_minicloud_endpoint,
+    get_minicloud_netns_container,
+    get_minicloud_tls_endpoint,
     is_minicloud_active,
 )
 from unit_tests.unit.minicloud.conftest import _patch_probe_session
@@ -94,6 +96,32 @@ def test_get_minicloud_endpoint_from_gce_env(monkeypatch):
     """GCE_ENDPOINT_URL activates minicloud, so it must resolve as an endpoint too."""
     monkeypatch.setenv("GCE_ENDPOINT_URL", "http://localhost:9099")
     assert get_minicloud_endpoint() == "http://localhost:9099"
+
+
+def test_a_slot_derives_the_container_namespace_and_ports(monkeypatch):
+    """A slot alone turns minicloud on and gives its container, namespace, API port and TLS port."""
+    monkeypatch.setenv("SCT_MINICLOUD_SLOT", "3")
+    assert is_minicloud_active()
+    assert get_minicloud_endpoint() == "http://localhost:5003"
+    assert get_minicloud_netns_container() == "minicloud-3"
+    assert get_minicloud_tls_endpoint() == "https://localhost:5446"
+
+
+@pytest.mark.parametrize(
+    "name, value, reader, expected",
+    [
+        ("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000", get_minicloud_endpoint, "5003"),
+        ("AZURE_ENDPOINT_URL", "https://localhost:5444", get_minicloud_tls_endpoint, "5446"),
+        ("SCT_MINICLOUD_CONTAINER_NAME", "my-mc", get_minicloud_netns_container, "minicloud-3"),
+    ],
+    ids=["endpoint", "azure-endpoint", "container-name"],
+)
+def test_a_value_that_contradicts_the_slot_fails(monkeypatch, name, value, reader, expected):
+    """An endpoint or a container name of another minicloud is an error, not a run against that minicloud."""
+    monkeypatch.setenv("SCT_MINICLOUD_SLOT", "3")
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError, match=expected):
+        reader()
 
 
 def test_get_minicloud_endpoint_default():
@@ -319,9 +347,15 @@ def test_every_arm_client_is_redirected(fresh_azure_service, monkeypatch, client
     assert client.call_args.kwargs["credential_scopes"] == ["https://localhost:5443/.default"]
 
 
-def test_guard_refuses_arm_clients_before_activation(fresh_azure_service, monkeypatch):
+@pytest.mark.parametrize(
+    "activation_env",
+    [{"SCT_MINICLOUD_ENDPOINT_URL": "http://localhost:5000"}, {"SCT_MINICLOUD_SLOT": "3"}],
+    ids=["endpoint", "slot"],
+)
+def test_guard_refuses_arm_clients_before_activation(fresh_azure_service, monkeypatch, activation_env):
     """With minicloud active for azure and AZURE_ENDPOINT_URL unset, ARM clients raise MinicloudActivationError."""
-    monkeypatch.setenv("SCT_MINICLOUD_ENDPOINT_URL", "http://localhost:5000")
+    for name, value in activation_env.items():
+        monkeypatch.setenv(name, value)
     monkeypatch.setenv("SCT_CLUSTER_BACKEND", "azure")
     with (
         patch("sdcm.utils.azure_utils.KeyStore") as keystore,

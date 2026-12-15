@@ -15,6 +15,7 @@ def test_vector_network(tmp_path, monkeypatch, own_netns):
     """Vector joins the minicloud container's namespace with `minicloud_own_netns`, and publishes its port without it."""
     monkeypatch.setenv("SCT_MINICLOUD_OWN_NETNS", str(own_netns).lower())
     monkeypatch.setenv("SCT_MINICLOUD_CONTAINER_NAME", "minicloud-2")
+    monkeypatch.delenv("SCT_MINICLOUD_SLOT", raising=False)
     monkeypatch.setenv("_SCT_LOGDIR", str(tmp_path))
 
     args = _Vector().vector_container_run_args("vector")

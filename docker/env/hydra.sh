@@ -401,10 +401,26 @@ function run_in_docker () {
     # HYDRA_NETWORK=container:<name> runs SCT inside another container's network namespace, e.g. a
     # minicloud with minicloud_own_netns whose guests are reachable only from there. docker refuses
     # --hostname and --add-host together with a container: network, so both are dropped then.
+    # With SCT_MINICLOUD_SLOT, hydra joins the network of the container minicloud-<slot> (see
+    # get_minicloud_slot in sdcm/utils/minicloud/endpoint.py). It uses the host network for
+    # start-minicloud, which creates the container, and for the cleanup and report commands after
+    # the container stops. The commands that need the guests fail then.
+    local hydra_network="${HYDRA_NETWORK}"
+    if [[ -z "${hydra_network}" && -n "${SCT_MINICLOUD_SLOT}" && " ${HYDRA_COMMAND[*]} " != *" start-minicloud "* ]]; then
+        local slot_container="minicloud-${SCT_MINICLOUD_SLOT}"
+        if [[ "$($tool ${REMOTE_DOCKER_HOST} inspect -f '{{.State.Running}}' "${slot_container}" 2>/dev/null)" == "true" ]]; then
+            hydra_network="container:${slot_container}"
+        elif [[ " ${HYDRA_COMMAND[*]} " =~ " "(run-test|provision-resources)" " ]]; then
+            echo "ERROR: ${slot_container} is not running, and the guests are reachable only through it. Run start-minicloud first"
+            exit 1
+        else
+            echo "${slot_container} is not running: hydra uses the host network"
+        fi
+    fi
+
     local network_args=(-h "${HOST_NAME:0:64}" --net=host ${DOCKER_ADD_HOST_ARGS[@]})
-    if [[ -n "${HYDRA_NETWORK}" && "${HYDRA_NETWORK}" != "host" ]]; then
-        # SCT reads HYDRA_NETWORK: it must not restart the minicloud whose namespace it runs in
-        network_args=(--net="${HYDRA_NETWORK}" -e HYDRA_NETWORK="${HYDRA_NETWORK}")
+    if [[ -n "${hydra_network}" && "${hydra_network}" != "host" ]]; then
+        network_args=(--net="${hydra_network}" -e HYDRA_NETWORK="${hydra_network}")
     fi
 
     echo "Going to run '${CMD_TO_RUN}'..."

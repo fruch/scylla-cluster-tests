@@ -132,6 +132,12 @@ def call(Map pipelineParams) {
                                 'minicloud label (or set jenkins_label). ' +
                                 'Ignored unless the jenkinsfile sets `minicloud: true`',
                    name: 'local_agent')
+            booleanParam(defaultValue: "${pipelineParams.get('minicloud_slots', true)}",
+                   description: 'With local_agent: run this minicloud build in its own slot (container ' +
+                                'minicloud-<executor+1>, own network namespace and ports), so several builds ' +
+                                'share the agent. When off, minicloud runs as a single container on the host ' +
+                                'network, and the build needs the agent to itself',
+                   name: 'minicloud_slots')
             string(defaultValue: "${pipelineParams.get('jenkins_label', '')}",
                    description: 'Pin this build to a specific Jenkins agent label, e.g. a lab ' +
                                 'machine. Empty picks the usual builder for the backend/region, ' +
@@ -221,10 +227,13 @@ def call(Map pipelineParams) {
                         params.instance_type.split(' ').each {
                             def instance_type = it
                             tasks["${instance_type}"] = {
+                                def minicloudStartAttempted = false
                                 nodeWithWaitLimit(builder.label, hostWaitLimitMinutes) {
+                                    // the slot is per branch: parallel branches share env, not the executor
                                     withEnv(["AWS_ACCESS_KEY_ID=${env.AWS_ACCESS_KEY_ID}",
                                              "AWS_SECRET_ACCESS_KEY=${env.AWS_SECRET_ACCESS_KEY}",
-                                             "SCT_TEST_ID=${UUID.randomUUID().toString()}",]) {
+                                             "SCT_TEST_ID=${UUID.randomUUID().toString()}",
+                                             "SCT_MINICLOUD_SLOT=${startMinicloud.slot(params, minicloudEnabled, localAgent)}",]) {
 
                                         def test_config = groovy.json.JsonOutput.toJson(params.test_config)
                                         stage("Checkout (${instance_type})") {
@@ -305,6 +314,8 @@ def call(Map pipelineParams) {
                                             stage("Start Minicloud (${instance_type})") {
                                                 dir('scylla-cluster-tests') {
                                                     timeout(time: 15, unit: 'MINUTES') {
+                                                        // set before the start: a build that never started minicloud leaves the container alone
+                                                        minicloudStartAttempted = true
                                                         startMinicloud(params, localAgent)
                                                     }
                                                 }
@@ -547,7 +558,7 @@ def call(Map pipelineParams) {
                                             // it (QEMU shares its PID namespace), and 'Collect log data' above
                                             // needs them alive. A no-op in runner topology, where the container
                                             // died with the instance the stage above terminated.
-                                            if (minicloudEnabled) {
+                                            if (minicloudEnabled && minicloudStartAttempted) {
                                                 stage("Stop Minicloud (${instance_type})") {
                                                     catchError(stageResult: 'FAILURE') {
                                                         dir('scylla-cluster-tests') {

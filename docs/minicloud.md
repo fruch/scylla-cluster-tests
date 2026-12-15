@@ -147,7 +147,7 @@ On the Jenkins pipelines the gate runs again in `run-test`, after `provision-res
 launched the guests. By then `MemAvailable` no longer includes the memory those guests use, so
 the gate adds the `minicloud` container memory in use (from `docker stats`) back to the
 budget. Without this, the cluster was counted twice. Guests left over from an earlier
-kept-alive run are counted too, but Jenkins removes the container at build start.
+kept-alive run are counted too, but Jenkins removes the slot container at build start.
 
 The arithmetic is deliberately conservative. `minicloud_skip_memory_check: true` (or
 `SCT_MINICLOUD_SKIP_MEMORY_CHECK=true`) disables the
@@ -195,10 +195,11 @@ Jobs that pass `unified_package` or a vector-store count as a job parameter use 
 
 - One container named `minicloud`, `--network host` (API on `localhost:5000`) but **not**
   `--pid host`: QEMU guests share the container's PID namespace, so `docker rm -f minicloud`
-  kills every VM with it. Teardown must therefore run **after** log collection:
-  `collect-logs` never restarts a dead container (that would destroy the exit code and logs it
-  came to collect), and `clean-resources` fails closed when the emulator is unreachable rather
-  than auto-starting a fresh, empty one that would make cleanup "succeed".
+  kills every VM with it. A slot has `minicloud-<slot>` in its own network namespace instead, see
+  [Several runs on one host](#several-runs-on-one-host). Teardown must therefore run **after**
+  log collection: `collect-logs` never restarts a dead container (that would destroy the exit
+  code and logs it came to collect), and `clean-resources` fails closed when the emulator is
+  unreachable rather than auto-starting a fresh, empty one that would make cleanup "succeed".
 - AWS credentials are passed to the container as name-only `--env` flags (values never appear
   in argv or logs), and `docker inspect` snapshots are credential-redacted before they land in
   the collected logdir.
@@ -419,14 +420,27 @@ SCT_TEST_CASE=test-cases/artifacts/ami.yaml            scripts/run-minicloud-tes
 SCT_TEST_CASE=test-cases/artifacts/ubuntu2404-aws.yaml scripts/run-minicloud-test.sh -s 2 &
 ```
 
-A slot runs container `minicloud-<slot>` with `minicloud_own_netns`: the container gets its own
-network namespace and sets up `minicloud0`, the routes and the NAT inside it, so every slot has
-the same guest addresses without a clash. Only its API leaves the namespace, on port
-`5000+<slot>`; the port also keeps the slots apart in the shared `~/.cache/minicloud`, where
-minicloud names its pid file, log and S3 store after it. The guests are reachable only from inside
-the namespace, so the slot runs the test through hydra with `HYDRA_NETWORK=container:minicloud-<slot>`,
-and vector joins the same namespace. When the script exits, it removes the slot's container and
-every guest in it. The image cache stays shared.
+`-s <slot>` sets `SCT_MINICLOUD_SLOT` (the `minicloud_slot` option), a number from 1 to 99. Without
+`-s`, the script uses the slot that `SCT_MINICLOUD_SLOT` already has. SCT gets all the other values
+from the slot. These are the container `minicloud-<slot>` in its own network
+namespace (`minicloud_own_netns`), the API port `5000+<slot>` and the TLS port `5443+<slot>`. Do
+not set `minicloud_container_name` or an endpoint URL with a slot: SCT stops with an error when
+they do not agree with the slot. Set the slot in the environment, not in a yaml: hydra, vector
+and the Jenkins steps read only `SCT_MINICLOUD_SLOT`, so SCT refuses a slot that comes from a
+yaml alone.
+
+The container sets up `minicloud0`, the routes and the NAT inside its namespace, so every slot
+has the same guest addresses without a clash. Only the API and the TLS API leave the namespace,
+on the slot's ports and on localhost only. The API port also keeps the slots apart in the shared
+`~/.cache/minicloud`, where minicloud names its pid file, log and S3 store after it. The guests
+are reachable only from inside the namespace, so the slot runs the test through hydra, and vector
+joins the same namespace. hydra joins the namespace by itself while `minicloud-<slot>` runs.
+Before that container starts (`start-minicloud` starts it) and after it stops, hydra uses the
+host network, but `run-test` and `provision-resources` fail, because they need the guests. They also
+fail when the running container does not fit the test, for example because the guest sizes differ.
+They cannot restart it, because a restart cuts them off from the guests: run `start-minicloud`
+again. When the script exits, it removes the slot's container and its node exporter, and
+every guest in the container. The image cache stays shared.
 
 SCT starts the container with `--setup-netns --vpc-routes 10.160.0.0/11,172.31.0.0/16`, so the
 image must be minicloud 0.20.0 or later. Since that version, minicloud also locks the shared cache
@@ -590,6 +604,8 @@ In both topologies the run Prometheus scrapes the host's node_exporter as `dc=sc
 host name in the `minicloud_host` label. The host name also goes to the Argus "Minicloud host sizing"
 table. An sct-runner has node_exporter in its image. On a lab agent SCT starts the
 `minicloud-node-exporter` container when nothing serves port 9100, and *Stop Minicloud* removes it.
+In a slot, the exporter is `minicloud-<slot>-node-exporter` in the slot's network namespace,
+where the monitor finds it.
 
 `local_agent` is a **job parameter** as well as a jenkinsfile knob, so an existing minicloud job
 can be moved to a lab agent for a single run without a new jenkinsfile: tick it and the KVM label
@@ -597,6 +613,33 @@ is resolved for you. It is read off `params` from build #2 onward - build #1 onl
 and these pipelines abort it - falling back to the jenkinsfile default before that. `jenkins_label`
 stays the manual override for pinning any build to an approved agent label on any backend,
 independent of minicloud; see [sct-pipelines](./sct-pipelines.md).
+
+### Several builds on one lab agent
+
+A minicloud build on a lab agent runs in a slot (see
+[Several runs on one host](#several-runs-on-one-host)). Jenkins sets `SCT_MINICLOUD_SLOT` to the
+number of the build's executor plus one. So an agent runs as many minicloud builds at the same
+time as it has executors, each in its own container, network namespace and ports.
+
+- **Memory.** Each slot checks only the memory of its own guests. Set the executor count of an
+  agent so that the guests of that many builds fit the host. For example, five artifacts jobs
+  with 8 GiB guests fit mini-spider1 (60 GiB), and four fit minipc5 (44 GiB).
+- **Teardown.** *Stop Minicloud* stops only the slot container, first with `docker stop`, so
+  that minicloud stops its guests and removes their instance dirs. Then it removes the container
+  and the slot exporter. It collects only the serial logs of the guests that the slot
+  container log names.
+- **Reclaim.** At the end of a build, *Minicloud Reclaim* runs `minicloud cleanup` on the state
+  dir. It removes leftovers in `instances/` and `s3/` only when no minicloud uses the state dir,
+  so the last build to end does the sweep. At the start of a build, the `instances/` sweep and the
+  image cache eviction run only when no other minicloud container runs. On an agent that is never
+  idle, the image cache can grow past 50 GiB until a quiet moment.
+- **The off switch.** The job parameter `minicloud_slots` (on by default) turns the slot off. The
+  build then uses the container `minicloud`, the host network and port 5000, so it needs the
+  agent alone. *Minicloud Reclaim* fails when a `minicloud` container runs (another build with
+  `minicloud_slots` off, or a kept cluster). *Minicloud Preflight* fails when another minicloud
+  container runs. SCT cannot tell a leaked `minicloud` from one in use, so it never removes it.
+  Remove a leaked one by hand: `docker rm -f minicloud`. A leaked slot container needs no action:
+  the next build in that slot removes it.
 
 ### Agent prerequisites
 
@@ -606,17 +649,17 @@ pre-created by a boot-time unit (preferred - no sudo needed at run time) or pass
 on firewalld hosts, `minicloud0` in the `trusted` zone (done on the agent by
 `scripts/minicloud-firewalld-zone.sh` given passwordless sudo, or by the boot-time unit - see
 [Running locally](#running-locally));
-`USER`/`HOME` set and `$HOME` writable with >=80 GiB free; `numExecutors=1` + exclusive mode,
-which is what serialises the host singletons (port 5000, the Azure TLS port 5443, the container
-name, `minicloud0`);
+`USER`/`HOME` set and `$HOME` writable with >=80 GiB free; exclusive mode, and `numExecutors`
+set to the number of builds the host fits (see
+[Several builds on one lab agent](#several-builds-on-one-lab-agent));
 egress to docker.io, ghcr.io, github.com, amazonaws.com, argus.scylladb.com,
 downloads.scylladb.com, and for the Azure jobs also login.microsoftonline.com (Entra ID),
 management.azure.com (ARM) and the blob host of the image export's SAS URL
 (`*.blob.storage.azure.net`). The *Minicloud Preflight* stage verifies what a shell on the agent can
 see - /dev/kvm writability, the docker daemon, `minicloud0` and its routes, the firewalld zone,
 port 5000 ownership, `USER`/`HOME`, disk headroom - and reports every problem in one pass. It does
-not check port 5443. `numExecutors=1`, exclusive
-mode and the egress list stay manual agent configuration: nothing in the build can check them.
+not check port 5443 without a slot. `numExecutors`, exclusive mode and the egress list stay
+manual agent configuration: nothing in the build can check them.
 
 ### The jobs
 
@@ -667,7 +710,7 @@ config option with a default in `defaults/test_default.yaml`; the pipeline layer
 | `minicloud_container_memory` | `minicloud_container_memory` | no docker cap on the container |
 | — (jenkinsfile / `extra_environment_variables` only) | `minicloud_container_cpus` | no docker limit |
 | — (jenkinsfile / `extra_environment_variables` only) | `minicloud_state_dir` | `~/.cache/minicloud` |
-| — (jenkinsfile / `extra_environment_variables` only) | `minicloud_container_name` | `minicloud` |
+| — (jenkinsfile / `extra_environment_variables` only) | `minicloud_container_name` | `minicloud` (`minicloud-<slot>` in a slot, which refuses another name) |
 
 `startMinicloud.exportSizing()` resolves each one as **`extra_environment_variables` > job
 parameter > jenkinsfile `pipelineParams`**, and exports it build-wide. Build-wide matters for the

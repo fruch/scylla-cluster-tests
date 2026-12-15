@@ -33,9 +33,9 @@ def active(Map pipelineParams) {
 
 // Point SCT at minicloud for the rest of the build.
 //
-// SCT_MINICLOUD_ENDPOINT_URL is the switch: is_minicloud_active() in sdcm/utils/minicloud.py
-// keys off it, and tester.py then brings a MinicloudManager up itself. Everything else here is
-// detail on top of that.
+// SCT_MINICLOUD_ENDPOINT_URL, or SCT_MINICLOUD_SLOT on a lab agent, is the switch:
+// is_minicloud_active() in sdcm/utils/minicloud/endpoint.py keys off it, and tester.py then
+// brings a MinicloudManager up itself. Everything else here is detail on top of that.
 def exportEnv(Map params, Map pipelineParams) {
     if (!active(pipelineParams)) {
         return false
@@ -51,8 +51,12 @@ def exportEnv(Map params, Map pipelineParams) {
     }
 
     // extra_environment_variables is loaded before this runs and wins: a per-run override has
-    // to beat the jenkinsfile's default.
-    env.SCT_MINICLOUD_ENDPOINT_URL = env.SCT_MINICLOUD_ENDPOINT_URL ?: 'http://localhost:5000'
+    // to beat the jenkinsfile's default. A slot gives SCT the endpoint port 5000+slot, and SCT
+    // refuses an endpoint on another port. So the fixed default is only for a build without a slot.
+    if (!env.SCT_MINICLOUD_SLOT) {
+        env.SCT_MINICLOUD_ENDPOINT_URL = env.SCT_MINICLOUD_ENDPOINT_URL ?: 'http://localhost:5000'
+    }
+    println("minicloud slot: " + (env.SCT_MINICLOUD_SLOT ?: "none, the container 'minicloud' on port 5000"))
 
     // Which minicloud image to run: the `minicloud_docker` parameter feeds the
     // minicloud_docker_image SCT option, whose env form hydra forwards like any other SCT_*.
@@ -90,6 +94,21 @@ def exportEnv(Map params, Map pipelineParams) {
     exportSizing(params, pipelineParams)
 
     return true
+}
+
+// Get the minicloud slot of this build: one slot per executor, so builds on one agent do not share
+// a minicloud (see get_minicloud_slot in sdcm/utils/minicloud/endpoint.py). Empty when the build
+// does not use minicloud on a lab agent, or when `minicloud_slots` is off. Call it inside the node
+// block, which sets EXECUTOR_NUMBER.
+def slot(Map params, boolean minicloudEnabled, boolean localAgent) {
+    if (!(minicloudEnabled && localAgent) || params.minicloud_slots?.toString() == 'false') {
+        return ''
+    }
+    def slot = env.EXECUTOR_NUMBER.toInteger() + 1
+    if (slot > 99) {
+        error("minicloud slots go up to 99, but this build runs on executor ${env.EXECUTOR_NUMBER}")
+    }
+    return slot.toString()
 }
 
 // Resolve one sizing knob: job parameter first, then the jenkinsfile's pipelineParams.
@@ -153,13 +172,13 @@ def exportSizing(Map params, Map pipelineParams) {
             "container_memory=${env.SCT_MINICLOUD_CONTAINER_MEMORY ?: 'no limit'} " +
             "container_cpus=${env.SCT_MINICLOUD_CONTAINER_CPUS ?: 'no limit'} " +
             "state_dir=${env.SCT_MINICLOUD_STATE_DIR ?: 'yaml default'} " +
-            "container=${env.SCT_MINICLOUD_CONTAINER_NAME ?: 'minicloud'}")
+            "container=${env.SCT_MINICLOUD_CONTAINER_NAME ?: (env.SCT_MINICLOUD_SLOT ? "minicloud-${env.SCT_MINICLOUD_SLOT}" : 'minicloud')}")
 }
 
 // Bring the minicloud container up and prepare its regions.
 //
 // Must run before any stage that calls the EC2/GCE API - in minicloud mode that is
-// localhost:5000, so nothing can be provisioned until the container answers.
+// localhost:5000 (5000+slot in a slot), so nothing can be provisioned until the container answers.
 //
 // `hydra start-minicloud` is MinicloudManager.start() with keep_alive=True, which is the whole
 // point of doing it here rather than leaving it to the test process: 'Provision Resources',
@@ -198,7 +217,10 @@ def call(Map params, boolean localAgent = false) {
     else
         ./docker/env/hydra.sh start-minicloud -b "${params.backend}"
         # local-agent only: hydra has no firewall-cmd, so assign minicloud0 to trusted zone on the host.
-        ./scripts/minicloud-firewalld-zone.sh
+        # a slot's minicloud0 is in the slot own namespace, where the host firewall does not apply.
+        if [[ -z "\${SCT_MINICLOUD_SLOT}" ]] ; then
+            ./scripts/minicloud-firewalld-zone.sh
+        fi
     fi
     """
 }

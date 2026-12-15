@@ -231,7 +231,7 @@ Keep guest RAM from being swapped out on the host. On: Scylla keeps its own --lo
 
 ## **minicloud_own_netns** / SCT_MINICLOUD_OWN_NETNS
 
-Run the minicloud container in its own network namespace instead of the host's. Its TUN, guest routes and NAT are then private to it, so several runs can share one host, each with its own [`minicloud_container_name`](#minicloud_container_name) and endpoint port. The guests are reachable only from inside that namespace: run SCT through hydra with HYDRA_NETWORK=container:<name>. SCT starts minicloud with --setup-netns, which needs a minicloud image that has that flag (scylladb/minicloud#472)
+Run the minicloud container in its own network namespace instead of the host's. Its TUN, guest routes and NAT are then private to it, so several runs can share one host, each with its own [`minicloud_container_name`](#minicloud_container_name) and endpoint port. The guests are reachable only from inside that namespace: run SCT through hydra with HYDRA_NETWORK=container:<name>. Set it and [`minicloud_container_name`](#minicloud_container_name) in the environment, not in a yaml: vector reads only the environment. SCT starts minicloud with --setup-netns, which needs minicloud 0.20.0 or later. A [`minicloud_slot`](#minicloud_slot) sets it
 
 **default:** False
 
@@ -291,6 +291,17 @@ Skip the conservative host-memory preflight gate — for development machines wh
 **default:** False
 
 **type:** bool
+
+
+<a id="minicloud_slot"></a>
+
+## **minicloud_slot** / SCT_MINICLOUD_SLOT
+
+Slot of this run on a host that runs several minicloud tests at once, from 1 to 99. Slot N turns minicloud on and gives the container name minicloud-N, its own network namespace, the API port 5000+N and the TLS port 5443+N. A slot with another [`minicloud_container_name`](#minicloud_container_name) is an error. Jenkins sets it on lab agents. scripts/run-minicloud-test.sh -s sets it locally
+
+**default:** N/A
+
+**type:** int
 
 
 <a id="minicloud_state_dir"></a>

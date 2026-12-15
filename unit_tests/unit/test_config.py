@@ -2364,6 +2364,29 @@ def test_azure_minicloud_yaml_only_activation_is_refused(monkeypatch, tmp_path):
         sct_config.SCTConfiguration()
 
 
+@pytest.mark.parametrize(
+    "yaml_text, env, message",
+    [
+        ("minicloud_slot: 3", {}, "SCT_MINICLOUD_SLOT"),
+        ("minicloud_own_netns: true", {}, "SCT_MINICLOUD_OWN_NETNS"),
+        ("minicloud_container_name: my-mc", {"SCT_MINICLOUD_OWN_NETNS": "true"}, "SCT_MINICLOUD_CONTAINER_NAME=my-mc"),
+    ],
+)
+def test_minicloud_namespace_from_a_yaml_alone_is_refused(monkeypatch, tmp_path, yaml_text, env, message):
+    """Vector reads the slot and the namespace from the env only, so a yaml cannot set them alone."""
+    minicloud_yaml = tmp_path / "minicloud.yaml"
+    minicloud_yaml.write_text(f"{yaml_text}\n")
+    config_files = ["unit_tests/test_configs/minimal_test_case.yaml", str(minicloud_yaml)]
+    monkeypatch.setenv("SCT_CONFIG_FILES", str(config_files).replace("'", '"'))
+    for name in ("SCT_MINICLOUD_SLOT", "SCT_MINICLOUD_OWN_NETNS", "SCT_MINICLOUD_CONTAINER_NAME"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValueError, match=message):
+        sct_config.SCTConfiguration()
+
+
 def test_minimum_nemesis_to_execute_rejects_a_negative_number(monkeypatch):
     """A negative minimum_nemesis_to_execute is rejected when the configuration is loaded."""
     monkeypatch.setenv("SCT_CLUSTER_BACKEND", "aws")

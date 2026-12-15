@@ -32,6 +32,9 @@ def clean_env(monkeypatch):
     monkeypatch.delenv("SCT_MINICLOUD_ENDPOINT_URL", raising=False)
     monkeypatch.delenv("AZURE_ENDPOINT_URL", raising=False)
     monkeypatch.delenv("REQUESTS_CA_BUNDLE", raising=False)
+    monkeypatch.delenv("SCT_MINICLOUD_SLOT", raising=False)
+    monkeypatch.delenv("SCT_MINICLOUD_CONTAINER_NAME", raising=False)
+    monkeypatch.delenv("SCT_MINICLOUD_OWN_NETNS", raising=False)
     monkeypatch.delenv("HYDRA_NETWORK", raising=False)
     # region resolution reads this; a developer's exported value must not decide what
     # these tests assert
@@ -78,7 +81,7 @@ def _meminfo_path_patch(available_kib):
 
 @pytest.fixture(autouse=True)
 def no_host_node_exporter():
-    """Keep the host node_exporter container, and its docker calls, out of the start/stop tests."""
+    """Keep the node_exporter containers, and their docker calls, out of the start/stop tests."""
     with (
         patch("sdcm.utils.minicloud.manager.start_host_node_exporter"),
         patch("sdcm.utils.minicloud.manager.stop_host_node_exporter"),

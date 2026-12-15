@@ -490,6 +490,8 @@ minicloud_container_name: 'minicloud'
 # On: the container gets its own network namespace, so runs with distinct container names and ports
 # can share one host. SCT must then run inside it (HYDRA_NETWORK=container:<name>).
 minicloud_own_netns: false
+# Slot N of a host that runs several tests at once: container minicloud-N, own namespace, ports 5000+N / 5443+N.
+minicloud_slot:
 minicloud_keep_alive: false
 minicloud_skip_memory_check: false
 # On: guest RAM is locked in the host (minicloud --lock-guest-memory, no container swap) and Scylla

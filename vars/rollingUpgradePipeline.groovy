@@ -123,6 +123,12 @@ def call(Map pipelineParams) {
                                 'minicloud label (or set jenkins_label). ' +
                                 'Ignored unless the jenkinsfile sets `minicloud: true`',
                    name: 'local_agent')
+            booleanParam(defaultValue: "${pipelineParams.get('minicloud_slots', true)}",
+                   description: 'With local_agent: run this minicloud build in its own slot (container ' +
+                                'minicloud-<executor+1>, own network namespace and ports), so several builds ' +
+                                'share the agent. When off, minicloud runs as a single container on the host ' +
+                                'network, and the build needs the agent to itself',
+                   name: 'minicloud_slots')
             string(defaultValue: "${pipelineParams.get('minicloud_docker', '')}",
                    description: 'Minicloud Docker image reference, e.g. ghcr.io/scylladb/minicloud:<tag>. ' +
                                 'Empty leaves the image at its renovate-managed default (defaults/docker_images/minicloud/). ' +
@@ -372,10 +378,13 @@ def call(Map pipelineParams) {
                             completed_stages[base_version] = [:]
 
                             tasks["${base_version}"] = {
+                                def minicloudStartAttempted = false
                                 node(builder.label) {
+                                    // the slot is per branch: parallel branches share env, not the executor
                                     withEnv(["AWS_ACCESS_KEY_ID=${env.AWS_ACCESS_KEY_ID}",
                                              "AWS_SECRET_ACCESS_KEY=${env.AWS_SECRET_ACCESS_KEY}",
-                                             "SCT_TEST_ID=${UUID.randomUUID().toString()}",]) {
+                                             "SCT_TEST_ID=${UUID.randomUUID().toString()}",
+                                             "SCT_MINICLOUD_SLOT=${startMinicloud.slot(params, minicloudEnabled, localAgent)}",]) {
                                         stage("Split for ${base_version}") {
                                             try {
                                                 stage("Checkout for ${base_version}") {
@@ -452,12 +461,15 @@ def call(Map pipelineParams) {
                                                 }
                                                 // Must run before 'Provision Resources': that stage calls the
                                                 // EC2/GCE API, which in minicloud mode means localhost:5000 on
-                                                // the runner, so the container has to be up first.
+                                                // the runner (5000+slot in a slot on a lab agent), so the
+                                                // container has to be up first.
                                                 if (startMinicloud.active(pipelineParams)) {
                                                     stage("Start Minicloud for ${base_version}") {
                                                         wrap([$class: 'BuildUser']) {
                                                             dir('scylla-cluster-tests') {
                                                                 timeout(time: 10, unit: 'MINUTES') {
+                                                                    // set before the start: a build that never started minicloud leaves the container alone
+                                                                    minicloudStartAttempted = true
                                                                     startMinicloud(params_mapping[base_version], localAgent)
                                                                 }
                                                             }
@@ -636,7 +648,7 @@ def call(Map pipelineParams) {
                                                 // Deliberately the last teardown step: `docker rm -f` kills
                                                 // every guest with the container, and the log collection
                                                 // above needs them alive.
-                                                if (minicloudEnabled) {
+                                                if (minicloudEnabled && minicloudStartAttempted) {
                                                     catchError {
                                                         script {
                                                             dir('scylla-cluster-tests') {

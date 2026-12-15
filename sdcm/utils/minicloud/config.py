@@ -16,6 +16,7 @@ from sdcm.utils.minicloud.endpoint import (
     MINICLOUD_TLS_PORT,
     get_minicloud_endpoint,
     get_minicloud_netns_container,
+    get_minicloud_slot,
 )
 
 
@@ -233,6 +234,8 @@ class MinicloudConfig:
     native: bool = dataclasses.field(default_factory=lambda: MINICLOUD_NATIVE_DEFAULT)
     # minicloud_own_netns: the container gets its own network namespace instead of the host's
     own_netns: bool = False
+    # minicloud_slot: one of several runs on a shared host (see get_minicloud_slot)
+    slot: int | None = None
 
     @property
     def tls_endpoint(self) -> str:
@@ -359,6 +362,8 @@ class MinicloudConfig:
         # ~ only expands here, after the param has had its say, so a configured path with a
         # leading ~ works the same as the default.
         state_dir = os.path.expanduser(state_dir)
+        if get_minicloud_slot(params) is not None:
+            container_name = get_minicloud_netns_container(params)
         return cls(
             docker_image=docker_image,
             port=cls._resolve_port(params),
@@ -372,6 +377,7 @@ class MinicloudConfig:
             container_memory=container_memory,
             container_cpus=container_cpus,
             container_name=container_name,
+            tls_port=MINICLOUD_TLS_PORT + (get_minicloud_slot(params) or 0),
             s3_passthrough_buckets=s3_passthrough_buckets,
             regions=resolve_minicloud_regions(params),
             exhausted_capacity=_param_as_list(params, "minicloud_exhausted_capacity"),
@@ -386,6 +392,7 @@ class MinicloudConfig:
             lock_guest_memory=lock_guest_memory,
             azure_scratch_resource_group=azure_scratch_resource_group,
             own_netns=bool(get_minicloud_netns_container(params)),
+            slot=get_minicloud_slot(params),
         )
 
     @staticmethod

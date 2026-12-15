@@ -36,7 +36,12 @@ from sdcm.utils.minicloud.config import (
     MinicloudError,
     is_auto,
 )
-from sdcm.utils.minicloud.endpoint import AZURE_BACKENDS, SCT_ENDPOINT_ENV_VARS
+from sdcm.utils.minicloud.endpoint import (
+    AZURE_BACKENDS,
+    MINICLOUD_NETNS_GUEST_HTTP_PORT,
+    MINICLOUD_NETNS_GUEST_TLS_PORT,
+    SCT_ENDPOINT_ENV_VARS,
+)
 from sdcm.utils.minicloud.gcp import prepare_gce_network, setup_gcp_credentials
 from sdcm.utils.minicloud.log_collection import _decode_exit, collect_native_minicloud_log, redact_docker_inspect
 from sdcm.utils.minicloud.networking import setup_host_networking
@@ -56,25 +61,27 @@ HOST_NODE_EXPORTER_CONTAINER = "minicloud-node-exporter"
 HOST_NODE_EXPORTER_TIMEOUT = 120  # an uncached image is pulled first
 
 
-def start_host_node_exporter() -> None:
-    """Serve the metrics of the minicloud host on port 9100, unless something already serves them there.
+def start_host_node_exporter(name: str = HOST_NODE_EXPORTER_CONTAINER, net: str = "host") -> None:
+    """Serve the metrics of the minicloud host on port 9100 of the docker network ``net``.
 
     An sct-runner has node_exporter in its image. A lab agent has none, so run it as a container.
+    The monitor of a slot scrapes the slot's address, so a slot needs its own one in its namespace.
     """
-    try:
-        socket.create_connection(("localhost", NODE_EXPORTER_DEFAULT_PORT), timeout=2).close()
-        LOGGER.info("port %s already serves the host metrics", NODE_EXPORTER_DEFAULT_PORT)
-        return
-    except OSError:
-        pass
-    stop_host_node_exporter()
+    if net == "host":
+        try:
+            socket.create_connection(("localhost", NODE_EXPORTER_DEFAULT_PORT), timeout=2).close()
+            LOGGER.info("port %s already serves the host metrics", NODE_EXPORTER_DEFAULT_PORT)
+            return
+        except OSError:
+            pass
+    stop_host_node_exporter(name)
     cmd = [
         "docker",
         "run",
         "-d",
         "--name",
-        HOST_NODE_EXPORTER_CONTAINER,
-        "--net=host",
+        name,
+        f"--net={net}",
         "--pid=host",
         "-v",
         "/:/host:ro,rslave",
@@ -86,24 +93,19 @@ def start_host_node_exporter() -> None:
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=HOST_NODE_EXPORTER_TIMEOUT)
     except subprocess.TimeoutExpired:
-        LOGGER.warning("the host node_exporter did not start in %ss, no host metrics", HOST_NODE_EXPORTER_TIMEOUT)
+        LOGGER.warning("%s did not start in %ss, no host metrics", name, HOST_NODE_EXPORTER_TIMEOUT)
         return
     if result.returncode:
-        LOGGER.warning("cannot start the host node_exporter: %s", result.stderr.strip())
+        LOGGER.warning("cannot start %s: %s", name, result.stderr.strip())
 
 
-def stop_host_node_exporter() -> None:
+def stop_host_node_exporter(name: str = HOST_NODE_EXPORTER_CONTAINER) -> None:
     try:
         subprocess.run(
-            ["docker", "rm", "-f", HOST_NODE_EXPORTER_CONTAINER],
-            capture_output=True,
-            check=False,
-            timeout=HOST_NODE_EXPORTER_TIMEOUT,
+            ["docker", "rm", "-f", name], capture_output=True, check=False, timeout=HOST_NODE_EXPORTER_TIMEOUT
         )
     except subprocess.TimeoutExpired:
-        LOGGER.warning(
-            "cannot remove the %s container in %ss", HOST_NODE_EXPORTER_CONTAINER, HOST_NODE_EXPORTER_TIMEOUT
-        )
+        LOGGER.warning("cannot remove the %s container in %ss", name, HOST_NODE_EXPORTER_TIMEOUT)
 
 
 class MinicloudManager:
@@ -633,8 +635,13 @@ class MinicloudManager:
             return
         # In its own network namespace the container sets up its TUN, routes and NAT itself;
         # the host's minicloud0 would serve no guest of this run.
-        if not self.config.own_netns:
-            self._setup_host_networking()
+        if self.config.own_netns:
+            self._start_container()
+            name = self.config.container_name
+            start_host_node_exporter(f"{name}-node-exporter", net=f"container:{name}")
+            return
+
+        self._setup_host_networking()
         start_host_node_exporter()
         try:
             self._start_container()
@@ -700,15 +707,13 @@ class MinicloudManager:
             f"{self.config.state_dir}:/root/.cache/minicloud",
         ]
         if self.config.own_netns:
-            # Only the API leaves the namespace, on the run's own port; the guests and every
-            # other minicloud port stay private to it. ip_forward is per namespace, and the
-            # container cannot set it itself (/proc/sys is read-only there).
-            docker_cmd += [
-                "--publish",
-                f"{self.config.port}:{self.config.port}",
-                "--sysctl",
-                "net.ipv4.ip_forward=1",
-            ]
+            # Publish only the API ports, and only on localhost: docker bypasses the host firewall, so
+            # the lab network could reach them otherwise
+            docker_cmd += ["--publish", f"127.0.0.1:{self.config.port}:{self.config.port}"]
+            if self.config.slot is not None or self.backend in AZURE_BACKENDS:
+                docker_cmd += ["--publish", f"127.0.0.1:{self.config.tls_port}:{self.config.tls_port}"]
+            # the container cannot set ip_forward itself, /proc/sys is read-only there
+            docker_cmd += ["--sysctl", "net.ipv4.ip_forward=1"]
         else:
             docker_cmd += ["--network", "host"]
 
@@ -768,6 +773,11 @@ class MinicloudManager:
             # minicloud creates minicloud0, its routes and NAT inside its own namespace,
             # the same ranges _setup_host_networking routes on the host
             full_cmd += ["--setup-netns", "--vpc-routes", ",".join(MINICLOUD_HOST_VPC_ROUTES)]
+            # the default guest ports are a slot API or TLS port (5080, 5444): two binds in one namespace
+            full_cmd += ["--guest-http-port", str(MINICLOUD_NETNS_GUEST_HTTP_PORT)]
+            full_cmd += ["--guest-tls-port", str(MINICLOUD_NETNS_GUEST_TLS_PORT)]
+            if self.config.slot is not None and "--tls-port" not in full_cmd:
+                full_cmd += ["--tls-port", str(self.config.tls_port)]
         # safe to log: the command holds credential names and the --env-file path, not secret values
         LOGGER.info("Starting minicloud container: %s", " ".join(full_cmd))
         # `docker run -d` prints the container ID - keep it, it is what we inspect and
@@ -1009,7 +1019,10 @@ class MinicloudManager:
         self._snapshot_container_state(reason="teardown")
         self._force_stop_container()
         if not self.config.native:
-            stop_host_node_exporter()
+            if self.config.own_netns:
+                stop_host_node_exporter(f"{self.config.container_name}-node-exporter")
+            else:
+                stop_host_node_exporter()
         if self.config.native and self.config.log_file:
             # After the process exits, so the copy holds its shutdown output.
             collect_native_minicloud_log(os.path.dirname(self.config.log_file), self.config.native_log_file)

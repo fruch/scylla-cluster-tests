@@ -399,3 +399,10 @@ def test_minicloud_netns_container(monkeypatch, params, env, expected):
     assert get_minicloud_netns_container(params) == expected
     if params is not None:
         assert MinicloudConfig.from_env(params=params).own_netns is bool(expected)
+
+
+def test_config_from_a_slot():
+    """A slot gives its ports, container and own namespace over the yaml defaults of those params."""
+    params = {"minicloud_slot": 3, "minicloud_own_netns": False, "minicloud_container_name": "minicloud"}
+    config = MinicloudConfig.from_env(params=params)
+    assert (config.port, config.tls_port, config.container_name, config.own_netns) == (5003, 5446, "minicloud-3", True)

@@ -131,6 +131,12 @@ def call(Map pipelineParams) {
                                 'Ignored unless the jenkinsfile sets `minicloud: true` ' +
                                 'or the backend is baremetal',
                    name: 'local_agent')
+            booleanParam(defaultValue: "${pipelineParams.get('minicloud_slots', true)}",
+                   description: 'With local_agent: run this minicloud build in its own slot (container ' +
+                                'minicloud-<executor+1>, own network namespace and ports), so several builds ' +
+                                'share the agent. When off, minicloud runs as a single container on the host ' +
+                                'network, and the build needs the agent to itself',
+                   name: 'minicloud_slots')
             string(defaultValue: "${pipelineParams.get('minicloud_docker', '')}",
                    description: 'Minicloud Docker image reference, e.g. ghcr.io/scylladb/minicloud:<tag>. ' +
                                 'Empty leaves the image at its renovate-managed default (defaults/docker_images/minicloud/). ' +
@@ -348,7 +354,9 @@ def call(Map pipelineParams) {
                         // extra_environment_variables is loaded (a per-run override wins) and
                         // before anything talks to a cloud API: env writes here are global for
                         // the rest of the build, so 'Provision Resources' and 'Run SCT Test'
-                        // both reach minicloud instead of the real cloud.
+                        // both reach minicloud instead of the real cloud. One build is one node
+                        // here, so its minicloud slot is build-wide (see startMinicloud.slot).
+                        env.SCT_MINICLOUD_SLOT = startMinicloud.slot(params, minicloudEnabled, localAgent)
                         startMinicloud.exportEnv(params, pipelineParams)
                         // A baremetal local agent may still be a cloud builder, so tag it; on a
                         // lab agent identifyCloud() finds no IMDS and tagBuilder() tags nothing.
@@ -482,7 +490,7 @@ def call(Map pipelineParams) {
                 }
             }
             // Must run before 'Provision Resources': that stage calls the EC2/GCE API, which in
-            // minicloud mode means localhost:5000, so the container has to be up first.
+            // minicloud mode means localhost:5000 (5000+slot in a slot), so the container has to be up first.
             //
             // Deliberately not wrapped in catchError: a minicloud that failed to start leaves
             // SCT_MINICLOUD_ENDPOINT_URL pointing at nothing, and 'Provision Resources' would
@@ -494,6 +502,8 @@ def call(Map pipelineParams) {
                         wrap([$class: 'BuildUser']) {
                             dir('scylla-cluster-tests') {
                                 timeout(time: 15, unit: 'MINUTES') {
+                                    // set before the start: a build that never started minicloud leaves the container alone
+                                    completed_stages['start_minicloud_attempted'] = true
                                     startMinicloud(params, localAgent)
                                     completed_stages['start_minicloud'] = true
                                 }
@@ -692,7 +702,7 @@ def call(Map pipelineParams) {
                     }
                     // Deliberately the last thing in post{}: `docker rm -f` kills every guest with
                     // the container, and the log collection above needs them alive.
-                    if (minicloudEnabled) {
+                    if (minicloudEnabled && completed_stages['start_minicloud_attempted']) {
                         catchError {
                             script {
                                 dir('scylla-cluster-tests') {

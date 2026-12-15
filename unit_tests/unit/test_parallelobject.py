@@ -267,3 +267,22 @@ def test_timeout_error_raised_by_the_object_is_its_result():
         ParallelObject([1], timeout=0.3).run(raise_timeout_error)
 
     assert time.monotonic() - start < 0.3
+
+
+def raise_timeout_error_or_sleep(delay):
+    """Raise TimeoutError at once for 0, otherwise sleep and return the delay."""
+    if not delay:
+        raise TimeoutError("nodetool")
+    time.sleep(delay)
+    return delay
+
+
+def test_timeout_error_raised_by_one_object_keeps_the_wait_for_the_others():
+    """A TimeoutError raised by one object does not cut the wait of the objects after it."""
+    results = ParallelObject([0, 0.2], timeout=5, num_workers=2).run(
+        raise_timeout_error_or_sleep, ignore_exceptions=True
+    )
+
+    assert isinstance(results[0].exc, TimeoutError)
+    assert results[1].exc is None
+    assert results[1].result == 0.2

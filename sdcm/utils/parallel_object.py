@@ -97,11 +97,13 @@ class ParallelObject:
                 deadline = None if time_out is None else time.monotonic() + time_out
                 while not future.done() and (deadline is None or time.monotonic() < deadline):
                     wait([future], WAIT_STEP if deadline is None else min(WAIT_STEP, deadline - time.monotonic()))
+                if not future.done():
+                    # The wait ran out. A TimeoutError raised by the object itself is its own result, not this.
+                    results.append(ParallelObjectResult(obj=target_obj, exc=FuturesTimeoutError(), result=None))
+                    time_out = 0.001  # if there was a timeout on one of the futures there is no need to wait for all
+                    continue
                 try:
                     result = future.result(0)
-                except FuturesTimeoutError as exception:
-                    results.append(ParallelObjectResult(obj=target_obj, exc=exception, result=None))
-                    time_out = 0.001  # if there was a timeout on one of the futures there is no need to wait for all
                 except Exception as exception:  # noqa: BLE001
                     results.append(ParallelObjectResult(obj=target_obj, exc=exception, result=None))
                 else:

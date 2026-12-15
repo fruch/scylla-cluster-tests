@@ -1486,7 +1486,7 @@ class ClusterTester(unittest.TestCase):
             ]
         )
         if not self.params.get("cluster_backend").startswith("k8s") and needs_ca:
-            create_ca(self.localhost)
+            create_ca(self.localhost, key_type=self.params.get("tls_key_type"))
             if self.params.get("client_encrypt"):
                 update_cqlshrc(get_data_dir_path("ssl_conf", "client", "cqlshrc"))
 

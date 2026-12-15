@@ -38,12 +38,12 @@ concerns first, then one page per backend, then one per test type.
 
 ## Groups
 
-560 options across 29 groups.
+561 options across 29 groups.
 
 | Group | Options | What it covers |
 |---|---:|---|
 | [General and provisioning](configuration_options/general-and-provisioning.md) | 85 | Cluster topology, region/AZ placement, instance provisioning, credentials and test-level plumbing. Options here apply to every... |
-| [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) | 45 | Which Scylla to install and how it is configured: repos, versions, distro, `scylla.yaml`/command-line options, experimental... |
+| [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) | 46 | Which Scylla to install and how it is configured: repos, versions, distro, `scylla.yaml`/command-line options, experimental... |
 | [Nemesis (chaos testing)](configuration_options/nemesis-chaos-testing.md) | 12 | Which disruptions run, how often, and how targets are selected. |
 | [Stress commands and load generation](configuration_options/stress-commands-and-load-generation.md) | 77 | The load applied to the cluster: stress tool command lines, loader-side settings and stress duration. **Which option belongs... |
 | [Monitoring, events and reporting](configuration_options/monitoring-events-and-reporting.md) | 16 | The monitoring stack, event severities, Argus reporting and email reports. |
@@ -585,6 +585,7 @@ concerns first, then one page per backend, then one per test type.
 | [`test_id`](configuration_options/general-and-provisioning.md#test_id) | `SCT_TEST_ID` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`test_metadata`](configuration_options/general-and-provisioning.md#test_metadata) | `SCT_TEST_METADATA` | [General and provisioning](configuration_options/general-and-provisioning.md) |
 | [`test_method`](configuration_options/general-and-provisioning.md#test_method) | `SCT_TEST_METHOD` | [General and provisioning](configuration_options/general-and-provisioning.md) |
+| [`tls_key_type`](configuration_options/scylla-installation-and-configuration.md#tls_key_type) | `SCT_TLS_KEY_TYPE` | [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) |
 | [`topology_barrier_stall_events`](configuration_options/monitoring-events-and-reporting.md#topology_barrier_stall_events) | `SCT_TOPOLOGY_BARRIER_STALL_EVENTS` | [Monitoring, events and reporting](configuration_options/monitoring-events-and-reporting.md) |
 | [`unified_package`](configuration_options/scylla-installation-and-configuration.md#unified_package) | `SCT_UNIFIED_PACKAGE` | [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) |
 | [`update_db_packages`](configuration_options/scylla-installation-and-configuration.md#update_db_packages) | `SCT_UPDATE_DB_PACKAGES` | [Scylla installation and configuration](configuration_options/scylla-installation-and-configuration.md) |

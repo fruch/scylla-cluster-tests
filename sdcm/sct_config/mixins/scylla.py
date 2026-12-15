@@ -180,6 +180,10 @@ class ScyllaConfigMixin(BaseModel):
     service_level_shares: list = SctField(
         description="List if service level shares - how many server levels to create and test. Uses in SLA test. list of int, like: [100, 200]",
     )
+    tls_key_type: Literal["rsa", "ecdsa-p384"] = SctField(
+        description="""Key type of the TLS CA and of the node and client certificates that SCT generates:
+            'rsa' (RSA 4096) or 'ecdsa-p384' (ECDSA on the P-384 curve)""",
+    )
     unified_package: String = SctField(
         description="Url to the unified package of scylla version to install scylla",
     )

@@ -5,7 +5,7 @@
 Which Scylla to install and how it is configured: repos, versions, distro,
 `scylla.yaml`/command-line options, experimental features, authentication and encryption.
 
-**45 options.**
+**46 options.**
 
 
 <a id="append_scylla_args"></a>
@@ -439,6 +439,17 @@ List if service level shares - how many server levels to create and test. Uses i
 **default:** [1000]
 
 **type:** list
+
+
+<a id="tls_key_type"></a>
+
+## **tls_key_type** / SCT_TLS_KEY_TYPE
+
+Key type of the TLS CA and of the node and client certificates that SCT generates:<br>'rsa' (RSA 4096) or 'ecdsa-p384' (ECDSA on the P-384 curve)
+
+**default:** rsa
+
+**type:** Literal['rsa', 'ecdsa-p384']
 
 
 <a id="unified_package"></a>

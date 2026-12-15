@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization.pkcs12 import serialize_key_and_certificates
 from cryptography.x509.oid import NameOID
 
@@ -118,13 +118,40 @@ def install_encryption_at_rest_files(remoter):
     remoter.sudo("md5sum /etc/encrypt_conf/*.pem", ignore_status=True)
 
 
-def _create_ca(cname: str = "scylladb.com", valid_days: int = 365) -> None:
-    """Generate and save a key and certificate for CA."""
-    if CA_CERT_FILE.exists() and CA_KEY_FILE.exists():
-        LOGGER.info("CA %s certificate and %s key already exist. Skipping creation.", CA_CERT_FILE, CA_KEY_FILE)
-        return
+def _generate_private_key(key_type: str = "rsa"):
+    if key_type == "ecdsa-p384":
+        return ec.generate_private_key(ec.SECP384R1())
+    return rsa.generate_private_key(public_exponent=65537, key_size=4096)
 
-    private_key = rsa.generate_private_key(public_exponent=65537, key_size=4096)
+
+def _key_type(key) -> str:
+    return "ecdsa-p384" if isinstance(key, ec.EllipticCurvePrivateKey) else "rsa"
+
+
+def _sign_hash(sign_key) -> hashes.HashAlgorithm:
+    """The hash that goes with the signing key: SHA-384 for P-384, SHA-256 for RSA."""
+    return hashes.SHA384() if _key_type(sign_key) == "ecdsa-p384" else hashes.SHA256()
+
+
+def _create_ca(cname: str = "scylladb.com", valid_days: int = 365, key_type: str = "rsa") -> None:
+    """Generate and save a key and certificate for CA.
+
+    The CA key type (`tls_key_type`) is also the key type of every certificate the CA signs, see create_certificate().
+
+    A CA of another key type is replaced. Runs on the same machine share the CA files, so do not run two
+    of them at the same time with different key types.
+    """
+    if CA_CERT_FILE.exists() and CA_KEY_FILE.exists():
+        with open(CA_KEY_FILE, "rb") as file:
+            ca_key = serialization.load_pem_private_key(file.read(), password=CA_DEFAULT_PASSWORD.encode())
+        if _key_type(ca_key) == key_type:
+            LOGGER.info("CA %s certificate and %s key already exist. Skipping creation.", CA_CERT_FILE, CA_KEY_FILE)
+            return
+        # a CA left by a run with another tls_key_type: the truststore and the certificates it signed go with it
+        LOGGER.info("CA key in %s is not %s. Creating a new CA.", CA_KEY_FILE, key_type)
+        cleanup_ssl_config()
+
+    private_key = _generate_private_key(key_type)
     subject = issuer = x509.Name(
         [
             x509.NameAttribute(NameOID.COUNTRY_NAME, "US"),
@@ -144,7 +171,7 @@ def _create_ca(cname: str = "scylladb.com", valid_days: int = 365) -> None:
         .not_valid_after(datetime.now(timezone.utc) + timedelta(days=valid_days))
         .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(private_key.public_key()), critical=False)
-        .sign(private_key, hashes.SHA256())
+        .sign(private_key, _sign_hash(private_key))
     )
 
     with open(file=CA_CERT_FILE, mode="wb") as file:
@@ -175,8 +202,9 @@ def create_certificate(
 
     Certificate is immediately signed by the CA, so CSR is not used. But it is needed later in some test scenarios
     that update the certificate using the CSR.
+
+    The key is of the same type as the CA key, so `tls_key_type` is set once, when the CA is created.
     """
-    private_key = sign_key = rsa.generate_private_key(public_exponent=65537, key_size=4096)
     subject = issuer = x509.Name(
         [
             x509.NameAttribute(NameOID.COUNTRY_NAME, "IL"),
@@ -199,6 +227,9 @@ def create_certificate(
             issuer = ca_cert.subject
         with open(ca_key_file, "rb") as file:
             sign_key = serialization.load_pem_private_key(file.read(), password=CA_DEFAULT_PASSWORD.encode())
+        private_key = _generate_private_key(_key_type(sign_key))
+    else:
+        private_key = sign_key = _generate_private_key()
 
     if server_csr_file:
         # Create and save CSR for the cert
@@ -206,7 +237,7 @@ def create_certificate(
             x509.CertificateSigningRequestBuilder()
             .subject_name(subject)
             .add_extension(x509.SubjectAlternativeName(alt_names), critical=False)
-            .sign(private_key, hashes.SHA256())
+            .sign(private_key, _sign_hash(private_key))
         )
         with open(server_csr_file, "wb") as csr_file:
             csr_file.write(server_csr.public_bytes(serialization.Encoding.PEM))
@@ -223,7 +254,7 @@ def create_certificate(
         .add_extension(x509.SubjectAlternativeName(alt_names), critical=False)
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(private_key.public_key()), critical=False)
-        .sign(sign_key, hashes.SHA256())
+        .sign(sign_key, _sign_hash(sign_key))
     )
 
     with open(file=cert_file, mode="wb") as file:
@@ -312,7 +343,7 @@ def export_pem_cert_to_pkcs12_keystore(
 
 def cleanup_ssl_config():
     """Remove SCT ssl_config artifacts that are dynamically created during the test"""
-    ssl_conf_dir = Path(get_data_dir_path("ssl_conf"))
+    ssl_conf_dir = CA_CERT_FILE.parent
     for item in ssl_conf_dir.iterdir():
         if item.is_dir() and item.name not in {"client", "example"}:
             shutil.rmtree(item)
@@ -349,7 +380,7 @@ def update_certificate(node: BaseNode) -> None:
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(csr.public_key()), critical=False)
         .add_extension(san_extension, critical=False)  # Add SAN extension from CSR
-        .sign(private_key=ca_key, algorithm=hashes.SHA256())
+        .sign(private_key=ca_key, algorithm=_sign_hash(ca_key))
     )
 
     # Write new certificate to file
@@ -375,6 +406,6 @@ def cql_stress_transport_str(peer_verification: bool) -> str:
     return transport_str
 
 
-def create_ca(localhost):
-    _create_ca()
+def create_ca(localhost, key_type: str = "rsa"):
+    _create_ca(key_type=key_type)
     _import_ca_to_jks_truststore(localhost)

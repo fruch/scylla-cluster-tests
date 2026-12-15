@@ -2,6 +2,10 @@
 set -e
 
 DOCKER_ENV_DIR=$(dirname $(readlink -f $0 ))
+# The image runs free-threaded CPython (SCT-1399): say so in the tag. Written back to the version file,
+# which the label workflow commits and hydra.sh reads.
+PY_SUFFIX=-py3.15t
+grep -q -- "${PY_SUFFIX}\$" ${DOCKER_ENV_DIR}/version || sed -i "s/\$/${PY_SUFFIX}/" ${DOCKER_ENV_DIR}/version
 VERSION=v$(cat ${DOCKER_ENV_DIR}/version)
 
 SCT_DIR=$(dirname $(dirname ${DOCKER_ENV_DIR}))

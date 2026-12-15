@@ -87,7 +87,7 @@ Inspecting TLS connection failed: Certificate is required
 8. A test moves a cluster under load from RSA 4096 to ECDSA P-384
    certificates. The load continues without new errors.
 9. One performance test with TLS has results for the two key types. A
-   difference is known and recorded before the default changes.
+   difference is known and recorded.
 10. The default key type is ECDSA P-384. One full cycle of the tier1 jobs
     with TLS passes with it, with no new failure caused by the key type.
 11. RSA 4096 stays covered: a recurring job runs with RSA 4096, because

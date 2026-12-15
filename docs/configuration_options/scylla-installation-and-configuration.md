@@ -447,7 +447,7 @@ List if service level shares - how many server levels to create and test. Uses i
 
 Key type of the TLS CA and of the node and client certificates that SCT generates:<br>'rsa' (RSA 4096) or 'ecdsa-p384' (ECDSA on the P-384 curve)
 
-**default:** rsa
+**default:** ecdsa-p384
 
 **type:** Literal['rsa', 'ecdsa-p384']
 

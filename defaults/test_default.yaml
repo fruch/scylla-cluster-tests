@@ -103,7 +103,7 @@ client_encrypt: false
 peer_verification: true  # when client encryption is used, peer verification is enabled by default
 client_encrypt_mtls: false
 server_encrypt_mtls: false
-tls_key_type: 'rsa'
+tls_key_type: 'ecdsa-p384'
 
 scylla_encryption_options: ''
 

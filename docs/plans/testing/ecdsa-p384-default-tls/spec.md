@@ -5,20 +5,23 @@
 ## Overview
 
 The `tls_key_type` option selects the key type of the CA that SCT generates.
-Each certificate that the CA signs takes the key type of the CA. A small
-configuration overlay sets `ecdsa-p384`, and existing Jenkins jobs run with
-it on staging until the coverage matrix below is green. A new nemesis moves
-a cluster under load from one key type to the other. Then the default
-changes to `ecdsa-p384`, and one recurring job stays on `rsa`.
+Each certificate that the CA signs takes the key type of the CA. The default
+is `ecdsa-p384` from the pull request that adds the option. The coverage
+matrix below then runs with the default, on the recurring jobs and on
+staging. A small configuration overlay sets `rsa`, for a job that must stay
+on RSA 4096 or that fails because of the key type. A new nemesis moves a
+cluster under load from one key type to the other.
 
 ## Constraints
 
-- The behavior of existing test cases does not change before the default
-  changes.
-- No new Jenkins job. The coverage runs are staging copies of existing jobs.
+- The default changes only the runs that turn on TLS.
+- A job that fails because of the key type goes back to `rsa` with the
+  overlay, until the failure has a fix.
+- No new Jenkins job. The coverage runs are the recurring jobs, and staging
+  copies of existing jobs.
 - The coverage runs use SCT master with the `scylla_version` of each
   release. The release branches of SCT do not need the option for them.
-- No performance test turns on TLS today. The default change thus moves no
+- No performance test turns on TLS today. The default thus moves no
   performance baseline.
 - cql-stress with client mTLS is not a gate. It fails with RSA also.
 
@@ -29,24 +32,23 @@ changes to `ecdsa-p384`, and one recurring job stays on `rsa`.
 | CA creation | Reads `tls_key_type`. Makes an RSA 4096 CA with SHA-256, or a P-384 CA with SHA-384 |
 | Certificate creation | Makes the node, client, loader, and SCT agent certificates with the key type of the CA key |
 | Certificate update nemesis | Signs with the hash that goes with the CA key |
-| Overlays | `configurations/tls/ecdsa-p384.yaml` and `configurations/tls/rsa.yaml` set only `tls_key_type` |
+| Overlay | `configurations/tls/rsa.yaml` sets only `tls_key_type: 'rsa'` |
 | Key type switch nemesis | Moves each node to certificates of the other key type, under load |
 
 The order of the work:
 
 ```mermaid
 flowchart LR
-    A[tls_key_type option<br/>default rsa] --> B[Coverage matrix<br/>on staging, ecdsa-p384 overlay]
+    A[tls_key_type option<br/>default ecdsa-p384] --> B[Coverage matrix<br/>recurring jobs and staging]
     B --> C[Key type switch nemesis]
-    C --> D[Default ecdsa-p384<br/>one job pinned to rsa]
-    D --> E[Backport decision]
-    B -- a failure --> F[Fix in SCT, or<br/>issue on the tool] --> B
+    C --> D[One job pinned to rsa]
+    B -- a failure --> F[rsa overlay on the job, then<br/>fix in SCT or issue on the tool] --> B
 ```
 
 ### Coverage matrix
 
-Each row is one staging run with the `ecdsa-p384` overlay. The row is green
-when the run has no failure that the key type causes.
+Each row is one run with the default, a recurring job or a staging run. The
+row is green when the run has no failure that the key type causes.
 
 | Requirement of the intent | Test case | Where |
 |---|---|---|
@@ -81,7 +83,7 @@ sequenceDiagram
 
 | Condition | Behavior |
 |---|---|
-| The CA files on the runner are of another key type than `tls_key_type` | Make a new CA and delete the JKS truststore |
+| The CA files on the runner are of another key type than `tls_key_type` | Make a new CA. Delete the JKS truststore and each certificate that the old CA signed |
 | A certificate has no CA (self-signed) | RSA 4096 |
 | The run has no second CA | The key type switch nemesis skips |
 | A node serves the old key type after the reload | The nemesis fails |
@@ -98,13 +100,13 @@ tls_key_type: Literal["rsa", "ecdsa-p384"] = SctField(
 ```
 
 ```yaml
-# defaults/test_default.yaml, until the default changes
-tls_key_type: 'rsa'
+# defaults/test_default.yaml
+tls_key_type: 'ecdsa-p384'
 ```
 
 ```yaml
-# configurations/tls/ecdsa-p384.yaml
-tls_key_type: 'ecdsa-p384'
+# configurations/tls/rsa.yaml
+tls_key_type: 'rsa'
 ```
 
 ### Module API
@@ -121,15 +123,13 @@ def disrupt_switch_tls_key_type(self) -> None: ...
 
 | Risk | Response |
 |---|---|
-| A tool does not accept an EC key or a trust file with two CA certificates | The coverage matrix finds it before the default changes. The tool goes to the list of the intent, with an issue |
-| The default change breaks many jobs at one time | The default changes only after the matrix is green. A revert is one line in `defaults/test_default.yaml` |
+| A tool does not accept an EC key or a trust file with two CA certificates | The coverage matrix finds it. The job goes back to `rsa` with the overlay, and the tool goes to the list of the intent, with an issue |
+| The default breaks many jobs at one time | The default changes before the matrix is green, so this can occur. A revert is one line in `defaults/test_default.yaml` |
 | A failure of the pinned `rsa` job is read as a general TLS failure | The job name and its Argus description say `rsa` |
 | The staging runs cost money | Each row runs one time. A row runs again only after a fix |
 
 ## Deferred work
 
-- The default on the release branches of SCT. It follows the decision that
-  the intent asks for.
 - Removal of the `rsa` value. Clusters with RSA 4096 certificates continue
   to exist, so no date exists.
 
@@ -138,6 +138,8 @@ def disrupt_switch_tls_key_type(self) -> None: ...
 - The option is read only at CA creation, and the certificates follow the CA key. One place holds the key type, and a mix of key types under one CA cannot occur. (spec)
 - The first commit of the pull request holds the intent and the spec. The implementation commits follow in the same pull request. (spec)
 - cql-stress client mTLS gets no fix. cql-stress is planned to be deprecated by the end of Q1 2027. (spec)
+- The default changes to `ecdsa-p384` in the pull request that adds the option, before the coverage matrix is green. The recurring jobs find the failures, and the `rsa` overlay moves a job back. (user)
+- The option and the default do not go to the release branches of SCT. The runs of those branches thus stay on RSA 4096. (user)
 - The second CA exists in each run with TLS, or only in a run that asks for it. (open)
-- Which TLS longevity stays pinned to `rsa` after the default changes. (open)
+- Which TLS job on master is pinned to `rsa`. Until then, RSA 4096 runs only on the release branches. (open)
 - The steps of the key type switch follow the procedure that production clusters use, or the design above. (open)

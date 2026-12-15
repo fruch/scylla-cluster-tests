@@ -489,7 +489,12 @@ with the PR workflow and reduced Jenkins dependency.
 |----------|---------|---------|
 | [`pr-require-backport-label`](../.github/workflows/pr-require-backport-label.yaml) | Non-draft PR open/label/sync on `master` | Expands `backport-all-live`, then checks that the PR has a `backport/*` label |
 | [`call_backport_with_jira`](../.github/workflows/call_backport_with_jira.yaml) | Push to a stable branch; `backport/*` label added | Creates backport PRs and Jira sub-tasks via the shared reusable workflow |
-| [`auto_assign`](../.github/workflows/auto_assign.yaml) | PR/issue opened | Auto-assigns the author to their PR/issue |
+| [`pr-event-record`](../.github/workflows/pr-event-record.yaml) | PR opened/reopened/push/ready/labeled | Records the PR number, action and label, with no token, for the `workflow_run` workflows below |
+| [`pr-event-read`](../.github/workflows/pr-event-read.yaml) | Called by the `workflow_run` workflows | Checks the recorded event against the API and returns the PR fields |
+| [`auto_assign`](../.github/workflows/auto_assign.yaml) | Issue opened; PR opened (`workflow_run`) | Auto-assigns the author to their PR/issue |
+| [`ai-review-howto`](../.github/workflows/ai-review-howto.yaml) | Non-draft PR to `master` opened/ready (`workflow_run`) | Posts the comment with the commands that request the AI reviewers |
+| [`label-monitor-image-updates`](../.github/workflows/label-monitor-image-updates.yaml) | PR opened/reopened/push (`workflow_run`) | Adds `test-integration` when a default monitor image changes |
+| [`pr-range-diff`](../.github/workflows/pr-range-diff.yaml) | PR force-push (`workflow_run`) | Posts the range-diff of each force-push as a comment |
 | [`claude`](../.github/workflows/claude.yml) | `@claude` mention in comments/issues | Triggers Claude AI agent for code tasks |
 | [`skill-review`](../.github/workflows/skill-review.yml) | PR touching `skills/**` | Reviews skill definitions for quality |
 | [`call_jira_sync`](../.github/workflows/call_jira_sync.yml) | PR events | Syncs PR status to Jira tickets |
@@ -498,6 +503,11 @@ with the PR workflow and reduced Jenkins dependency.
 | [`stale`](../.github/workflows/stale.yml) | Daily cron | Marks issues stale after 2 years, PRs after 1 year |
 | [`scan-issue-refs`](../.github/workflows/scan-issue-refs.yaml) | Weekly | Publishes the issue refs SCT branches use to S3 |
 | [`cache-referenced-issues`](../.github/workflows/cache-referenced-issues.yaml) | Every 2 hours | Caches the state of every referenced GitHub issue to S3 and labels it `used-by-*` |
+
+A workflow that needs a write token on fork PRs runs on `workflow_run` of `PR event`, never on
+`pull_request_target`, which GitHub blocks unless an org policy allows it. The
+`no-pull-request-target` pre-commit hook fails on a new one; the files it still allows each
+wait for their own move (SCT-1570).
 
 ### 4.3 AI Agents in CI
 
@@ -673,10 +683,9 @@ Several workflows use elevated permissions or secrets. Key security patterns:
     authenticated Jira mutations — the exposure here is untrusted *input* reaching a
     credentialed API, not code execution, so the Jira account's permissions are what
     bound the damage
-  - [`auto_assign`](../.github/workflows/auto_assign.yaml) only calls the GitHub API
-    with `issues`/`pull-requests` write and uses no other secrets
 
-  When adding or changing a `pull_request_target` workflow, state which of these applies:
+  A new workflow doesn't use `pull_request_target` (see section 4.2). When changing one
+  of the workflows that still use it, state which of these applies:
   keep `permissions` minimal, gate on membership if it must check out the PR head, and
   validate any PR-supplied value before passing it to an authenticated API
 - **Token scoping** — `AUTO_BACKPORT_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, and

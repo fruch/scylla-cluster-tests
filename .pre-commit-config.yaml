@@ -56,6 +56,24 @@ repos:
 
 -   repo: local
     hooks:
+    # GitHub blocks pull_request_target unless an org policy allows it (SCT-1570).
+    # A new workflow that needs a write token on fork PRs runs on workflow_run of
+    # 'PR event' instead: see .github/workflows/pr-event-read.yaml.
+    # Each excluded file is waiting for its own move off the trigger.
+    -   id: no-pull-request-target
+        name: No new pull_request_target workflows
+        language: pygrep
+        # The mapping key, the inline `on:` forms, and an item of an `on:` list.
+        entry: '^\s*[''"]?pull_request_target[''"]?\s*:|^\s*[''"]?on[''"]?\s*:.*pull_request_target|^\s*-\s*[''"]?pull_request_target[''"]?\s*(#.*)?$'
+        files: ^\.github/workflows/
+        exclude: >
+            (?x)^\.github/workflows/(
+                add-label-when-promoted\.yaml|
+                build-docker-image\.yaml|
+                call_backport_with_jira\.yaml|
+                call_jira_sync\.yml|
+                skill-review\.yml
+            )$
     -   id: cyclic-imports
         name: Cyclic Import Detection
         language: system

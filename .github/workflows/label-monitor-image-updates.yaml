@@ -5,16 +5,32 @@ name: Add test-integration label on monitor image updates
 # published still lints clean (SCT-910). unit_tests/integration/test_default_monitor_images.py
 # does the real lookup, and it only runs when the PR carries the `test-integration` label —
 # so add that label automatically whenever the default monitor images change.
+#
+# Runs on workflow_run of 'PR event' (pr-event-record.yaml), so the token can write
+# on fork PRs without pull_request_target; see pr-event-read.yaml. The PR's files
+# come from the API, nothing from the PR is checked out.
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
-    paths:
-      - 'defaults/aws_config.yaml'
-      - 'defaults/gce_config.yaml'
+  workflow_run:
+    workflows: ['PR event']
+    types: [completed]
+
+permissions: {}
 
 jobs:
+  event:
+    if: github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/pr-event-read.yaml
+
   label-monitor-image-update:
+    needs: event
+    # An event of an older head is skipped: the event of the newer head comes next.
+    if: >-
+      contains(fromJSON('["opened", "reopened", "synchronize"]'), fromJSON(needs.event.outputs.pr).action) &&
+      fromJSON(needs.event.outputs.pr).current
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -22,13 +38,15 @@ jobs:
       - name: Add test-integration label when a monitor image changed
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ fromJSON(needs.event.outputs.pr).number }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
 
-          # Only added/removed lines, so an unrelated edit to those files is not enough
-          if gh pr diff "$PR_NUMBER" --repo "$REPO" \
+          # Only added/removed lines of the two defaults files, so an unrelated
+          # edit to them is not enough
+          if gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" \
+              --jq '.[] | select(.filename == "defaults/aws_config.yaml" or .filename == "defaults/gce_config.yaml") | .patch // empty' \
               | grep -E '^[+-][^+-]' \
               | grep -qE '(ami_id_monitor|gce_image_monitor):'; then
             echo "Monitor image changed in PR #$PR_NUMBER, adding 'test-integration' label"

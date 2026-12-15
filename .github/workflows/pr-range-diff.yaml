@@ -3,16 +3,18 @@
 # Port of .github/workflows/pr-range-diff.yaml in scylladb/scylladb (b97a8e03965e).
 # Design: docs/plans/ai-tooling/push-to-push-diffs/spec.md
 #
-# pr-range-diff-record.yaml is on master and on each live release branch. It
-# runs on each push to a pull request, with no token, and uploads the PR number.
-# This workflow runs on workflow_run from master.
+# pr-event-record.yaml is on master and on each live release branch. It runs
+# on each pull request event, with no token, and uploads the PR number and the
+# action. This workflow runs on workflow_run from master, and acts on pushes.
 # It trusts only the PR number from that run, and takes the old head and the
 # new head from the force-push event of the PR on GitHub.
 name: Post range-diff on PR force-push
 
 on:
   workflow_run:
-    workflows: ['Record PR push for range-diff']
+    # 'Record PR push for range-diff' is the older recorder, still on the release
+    # branches until the PR that added 'PR event' is backported. Drop it then.
+    workflows: ['PR event', 'Record PR push for range-diff']
     types: [completed]
 
 permissions: {}
@@ -41,7 +43,16 @@ jobs:
           NEW_HEAD: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -o pipefail
-          gh run download "$RUN_ID" --name pr-push --dir pr-push
+          # The older recorder uploads `pr-push`, with the number of a push only.
+          gh run download "$RUN_ID" --name pr-event --dir pr-push ||
+            gh run download "$RUN_ID" --name pr-push --dir pr-push
+          action=synchronize
+          [[ -f pr-push/action ]] && action=$(head -c 30 pr-push/action | tr -d '\n')
+          if [[ "$action" != synchronize ]]; then
+            echo "Not a push ($action), nothing to do"
+            echo "old_head=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # The recorder runs the workflow file of the pull request, so its
           # artifact is untrusted: accept a number and nothing else.
           pr=$(head -c 20 pr-push/number | tr -d '\n')

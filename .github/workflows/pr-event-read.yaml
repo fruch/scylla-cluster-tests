@@ -1,0 +1,76 @@
+# Read the PR event that pr-event-record.yaml uploaded, for a workflow that runs
+# on workflow_run of 'PR event'. Call it as a job:
+#
+#   event:
+#     if: github.event.workflow_run.conclusion == 'success'
+#     permissions: {actions: read, pull-requests: read}
+#     uses: ./.github/workflows/pr-event-read.yaml
+#
+# and read `fromJSON(needs.event.outputs.pr)`: number, action, label, author,
+# base, draft, title, labels and current. `current` is false when the PR has
+# moved on to a newer head since the event. The event still counts: an `opened`
+# event has no second chance. A consumer that acts on the code of the PR checks
+# `current`, since the event of the newer head comes next.
+#
+# The recorder runs the workflow file of the pull request, so its artifact is
+# untrusted. The number must be an integer, the action one the recorder
+# records, and the head repository and branch of that PR those of the recorder
+# run: a fork branch can only name the PRs of that branch. The label must be
+# one the PR has. Everything else comes from the API: workflow_run.pull_requests
+# is empty for fork PRs. Nothing here checks out or runs code from the PR.
+# Pass the title and the labels to `run:` only through env variables.
+name: Read PR event
+
+on:
+  workflow_call:
+    outputs:
+      pr:
+        description: The PR event, as JSON
+        value: ${{ jobs.read.outputs.pr }}
+
+permissions: {}
+
+jobs:
+  read:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The caller's job grants these; a called workflow can only narrow them.
+    permissions:
+      actions: read
+      pull-requests: read
+    outputs:
+      pr: ${{ steps.read.outputs.pr }}
+    steps:
+      - name: Read and check the PR event
+        id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -o pipefail
+          gh run download "$RUN_ID" --name pr-event --dir pr-event
+          pr=$(head -c 20 pr-event/number | tr -d '\n')
+          [[ "$pr" =~ ^[0-9]+$ ]] || { echo "::error::PR number '$pr' is not a number"; exit 1; }
+          action=$(head -c 30 pr-event/action | tr -d '\n')
+          case "$action" in
+            opened|reopened|synchronize|ready_for_review|labeled) ;;
+            *) echo "::error::Unknown action '$action'"; exit 1 ;;
+          esac
+          label=$(head -n 1 pr-event/label | head -c 200)
+          gh api "repos/$GH_REPO/pulls/$pr" > pull.json
+          # A deleted fork has no head repository: that never matches.
+          if [[ $(jq -r '.head.repo.full_name // ""' pull.json) != "$HEAD_REPO" || $(jq -r .head.ref pull.json) != "$HEAD_BRANCH" ]]; then
+            echo "::error::PR #$pr is not the PR of $HEAD_REPO:$HEAD_BRANCH"
+            exit 1
+          fi
+          event=$(jq -c --arg action "$action" --arg label "$label" --arg sha "$HEAD_SHA" '{
+            number, action: $action,
+            label: (if $label != "" and any(.labels[]; .name == $label) then $label else "" end),
+            author: .user.login, base: .base.ref, draft, title, labels: [.labels[].name],
+            current: (.head.sha == $sha)}' pull.json)
+          echo "$event"
+          echo "pr=$event" >> "$GITHUB_OUTPUT"

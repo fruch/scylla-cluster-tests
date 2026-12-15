@@ -47,7 +47,6 @@ def test_publish_subscribe(events_device):
     stop_event = threading.Event()
     counter = multiprocessing.Value(ctypes.c_uint32, 0)
 
-    threading.Timer(interval=1, function=stop_event.set).start()  # stop subscriber in 1 second.
     events_device.start_delay = 0.5
     events_device.start()
 
@@ -62,6 +61,7 @@ def test_publish_subscribe(events_device):
         assert event2_class == "ClusterHealthValidatorEvent"
         assert event2_received == event2
 
+        stop_event.set()  # stop the subscriber once both events arrived, however slow the delivery
         with pytest.raises(StopIteration):
             next(events_generator)
     finally:

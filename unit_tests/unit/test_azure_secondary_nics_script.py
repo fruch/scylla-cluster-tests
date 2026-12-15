@@ -61,7 +61,7 @@ def fixture_run_script(tmp_path):
     stub = stub_dir / "ip"
     stub.write_text(
         textwrap.dedent(f"""\
-        #!/usr/bin/env python3
+        #!{sys.executable}
         import sys
         args = sys.argv[1:]
         with open({str(log)!r}, "a", encoding="utf-8") as log_file:

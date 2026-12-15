@@ -353,9 +353,10 @@ def test_without_a_stress_round_the_growth_is_awaited_and_nothing_is_re_run():
 
 def test_stopped_test_does_not_wait_for_the_bootstrap_of_a_batch():
     """A stopped test returns without waiting for the batch's bootstrap and tells the growth to stop."""
-    growth_can_end, growth_ended = threading.Event(), threading.Event()
+    growth_started, growth_can_end, growth_ended = threading.Event(), threading.Event(), threading.Event()
 
     def grow():  # the nodes of the batch are created, the growth waits for them to join
+        growth_started.set()
         growth_can_end.wait(timeout=10)
         growth_ended.set()
 
@@ -367,6 +368,7 @@ def test_stopped_test_does_not_wait_for_the_bootstrap_of_a_batch():
 
     try:
         assert not growth_ended.is_set()  # the call returned without waiting for the growth
+        assert growth_started.wait(timeout=10)  # the stopped test may return before the growth thread runs
         assert test.stop_event.is_set()  # and the growth was told to add no more batches
         test.log.warning.assert_not_called()
     finally:

@@ -1,23 +1,72 @@
 name: Skill Quality Review
+# Lints the SKILL.md files of a PR and asks Claude to judge the changed ones.
+# Runs on workflow_run of 'PR event' (pr-event-record.yaml), so the token can
+# write on fork PRs without pull_request_target; see pr-event-read.yaml.
+# The SKILL.md files and the list of changed files come from the API at the
+# checked head of the PR, as data; no PR code is checked out or run.
+# workflow_run has no paths filter, so the job skips PRs that touch no skills/.
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, ready_for_review, reopened]
-    paths: ['skills/**', '.github/workflows/skill-review.yml']
+  workflow_run:
+    workflows: ['PR event']
+    types: [completed]
+
+permissions: {}
 
 jobs:
+  event:
+    if: github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/pr-event-read.yaml
+
   skill-review:
+    needs: event
+    # An event of an older head is skipped: the event of the newer head comes
+    # next, and only a current event makes workflow_run.head_sha the PR's head.
+    if: >-
+      contains(fromJSON('["opened", "reopened", "synchronize", "ready_for_review"]'), fromJSON(needs.event.outputs.pr).action) &&
+      fromJSON(needs.event.outputs.pr).current
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
 
     steps:
-      # Check out the base repository, never the PR head. `pull_request_target`
-      # runs with repository secrets and a write token, so every script this
-      # workflow executes has to come from the trusted base branch - checking
-      # out a fork's code here would hand both to anyone who opens a PR.
+      # The path filter: list the PR's changed files from the API first, and
+      # skip everything below when none is under skills/.
+      - name: Find changed skills
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ fromJSON(needs.event.outputs.pr).number }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPO}/pulls/${PR_NUMBER}/files" --paginate \
+            --jq '.[].filename | select(startswith("skills/"))' > files
+          if [ ! -s files ]; then
+            echo "PR #${PR_NUMBER} changes no skills/, nothing to review"
+            echo "any=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "any=true" >> "$GITHUB_OUTPUT"
+          # Keep only well-formed skills/<name> paths. This value is expanded
+          # unquoted as command arguments below, so a directory name must not
+          # be able to smuggle in anything else.
+          DIRS=$(cut -d/ -f1-2 files | grep -E '^skills/[A-Za-z0-9._-]+$' | sort -u || true)
+          # Use space-separated single line for GITHUB_OUTPUT (multiline breaks the format)
+          DIRS_ONELINE=$(echo "$DIRS" | tr '\n' ' ' | xargs)
+          echo "skill_dirs=$DIRS_ONELINE" >> "$GITHUB_OUTPUT"
+          echo "Changed skills: $DIRS_ONELINE"
+
+      # Check out master, never the PR head. This job runs with repository
+      # secrets and a write token, so every script it executes has to come
+      # from the trusted default branch - checking out a fork's code here
+      # would hand both to anyone who opens a PR.
       - name: Checkout base repository
+        if: steps.changed.outputs.any == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -25,9 +74,11 @@ jobs:
       # Overlay the PR's SKILL.md files as *data*: they get linted and sent to
       # an LLM, never executed, and nothing outside skills/ comes from the PR.
       - name: Sync SKILL.md files from PR head
+        if: steps.changed.outputs.any == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+          # The job runs only when this is the PR's head (`current`, see above).
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -81,6 +132,7 @@ jobs:
 
       - name: SkillForge lint and security scan
         id: skillforge
+        if: steps.changed.outputs.any == 'true'
         continue-on-error: true
         run: |
           pip install aif-skillforge
@@ -127,6 +179,7 @@ jobs:
 
       - name: Check for Claude API key
         id: auth
+        if: steps.changed.outputs.any == 'true'
         env:
           TOKEN: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
@@ -135,28 +188,6 @@ jobs:
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
             echo "::notice::ANTHROPIC_API_KEY not configured. Skipping LLM quality judge."
-          fi
-
-      - name: Find changed skills
-        id: changed
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          REPO: ${{ github.repository }}
-        run: |
-          # Keep only well-formed skills/<name> paths. This value is expanded
-          # unquoted as command arguments below, so a directory name must not
-          # be able to smuggle in anything else.
-          DIRS=$(gh api "repos/${REPO}/pulls/${PR_NUMBER}/files" --paginate \
-            --jq '.[].filename | select(startswith("skills/")) | split("/")[0:2] | join("/")' \
-            | grep -E '^skills/[A-Za-z0-9._-]+$' | sort -u || true)
-          # Use space-separated single line for GITHUB_OUTPUT (multiline breaks the format)
-          DIRS_ONELINE=$(echo "$DIRS" | tr '\n' ' ' | xargs)
-          echo "skill_dirs=$DIRS_ONELINE" >> "$GITHUB_OUTPUT"
-          if [ -z "$DIRS_ONELINE" ]; then
-            echo "No skill directories changed"
-          else
-            echo "Changed skills: $DIRS_ONELINE"
           fi
 
       - name: Install anthropic SDK
@@ -177,10 +208,10 @@ jobs:
           SKILL_REVIEW_REPORT: /tmp/skill-review-report.md
 
       - name: Post or update PR comment
-        if: always()
+        if: always() && steps.changed.outputs.any == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ fromJSON(needs.event.outputs.pr).number }}
           REPO: ${{ github.repository }}
           SKILLFORGE_OUTCOME: ${{ steps.skillforge.outcome }}
           JUDGE_OUTCOME: ${{ steps.judge.outcome }}
@@ -250,7 +281,7 @@ jobs:
           fi
 
       - name: Fail if any review step failed
-        if: always()
+        if: always() && steps.changed.outputs.any == 'true'
         env:
           SKILLFORGE_OUTCOME: ${{ steps.skillforge.outcome }}
           JUDGE_OUTCOME: ${{ steps.judge.outcome }}

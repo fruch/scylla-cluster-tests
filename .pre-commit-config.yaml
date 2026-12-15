@@ -71,8 +71,7 @@ repos:
                 add-label-when-promoted\.yaml|
                 build-docker-image\.yaml|
                 call_backport_with_jira\.yaml|
-                call_jira_sync\.yml|
-                skill-review\.yml
+                call_jira_sync\.yml
             )$
     -   id: cyclic-imports
         name: Cyclic Import Detection

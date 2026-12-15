@@ -496,7 +496,7 @@ with the PR workflow and reduced Jenkins dependency.
 | [`label-monitor-image-updates`](../.github/workflows/label-monitor-image-updates.yaml) | PR opened/reopened/push (`workflow_run`) | Adds `test-integration` when a default monitor image changes |
 | [`pr-range-diff`](../.github/workflows/pr-range-diff.yaml) | PR force-push (`workflow_run`) | Posts the range-diff of each force-push as a comment |
 | [`claude`](../.github/workflows/claude.yml) | `@claude` mention in comments/issues | Triggers Claude AI agent for code tasks |
-| [`skill-review`](../.github/workflows/skill-review.yml) | PR touching `skills/**` | Reviews skill definitions for quality |
+| [`skill-review`](../.github/workflows/skill-review.yml) | PR opened/reopened/push/ready touching `skills/**` (`workflow_run`) | Lints the PR's SKILL.md files and has Claude judge the changed ones |
 | [`call_jira_sync`](../.github/workflows/call_jira_sync.yml) | PR events | Syncs PR status to Jira tickets |
 | [`build-docker-image`](../.github/workflows/build-docker-image.yaml) | `New Hydra Version` label | Builds and pushes a new Hydra Docker image |
 | [`test-hydra-macos`](../.github/workflows/test-hydra-macos.yaml) | `test-macos` label | Tests Hydra on macOS runners |

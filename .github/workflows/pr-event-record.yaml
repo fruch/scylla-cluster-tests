@@ -1,0 +1,44 @@
+# Record each pull request event for the workflows that need a write token on
+# fork PRs, so none of them has to run on pull_request_target.
+# This job runs with no token and no permissions, and uploads the PR number, the
+# event action and the added label as the `pr-event` artifact.
+# The consumers run on workflow_run from master and read the artifact as
+# untrusted input: pr-range-diff.yaml checks it itself, the others through
+# pr-event-read.yaml.
+#
+# A pull_request run takes this file from the merge ref of the pull request.
+# Each base branch of a pull request needs this file.
+#
+# The `name:` must match the `workflows:` entry of each consumer. A rename stops
+# them all.
+name: PR event
+
+on:
+  pull_request:
+    # Add a type here when a consumer needs a new one; each consumer picks its own.
+    types: [opened, reopened, synchronize, ready_for_review, labeled]
+
+permissions: {}
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Write the PR number, action and label
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+        run: |
+          mkdir pr-event
+          echo "$PR" > pr-event/number
+          echo "$ACTION" > pr-event/action
+          echo "$LABEL" > pr-event/label
+
+      - name: Upload the PR event
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pr-event
+          path: pr-event
+          retention-days: 1

@@ -1,17 +1,52 @@
 name: 'Auto Assign'
+# Assigns the author to each new issue and PR.
+# PRs come through workflow_run of 'PR event' (pr-event-record.yaml), so the
+# token can write on fork PRs without pull_request_target; see pr-event-read.yaml.
 on:
-  pull_request_target:
-    types: [opened]
   issues:
     types: [opened]
+  workflow_run:
+    workflows: ['PR event']
+    types: [completed]
+
+permissions: {}
+
 jobs:
-  assignAuthor:
-    name: Assign author to PR/issue
+  assign-issue:
+    if: github.event_name == 'issues' && github.event.issue.user.login != 'scylladbbot'
+    runs-on: ubuntu-latest
     permissions:
       issues: write
-      pull-requests: write
-    runs-on: ubuntu-latest
     steps:
-      - name: Assign author to PR/issue
-        if: github.actor != 'scylladbbot'
-        uses: technote-space/assign-author@9558557c5c4816f38bd06176fbc324ba14bb3160 # v1.6.2
+      - name: Assign author to issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          AUTHOR: ${{ github.event.issue.user.login }}
+        run: gh api -X POST "repos/$GH_REPO/issues/$NUMBER/assignees" -f "assignees[]=$AUTHOR"
+
+  event:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/pr-event-read.yaml
+
+  assign-pr:
+    needs: event
+    if: >-
+      fromJSON(needs.event.outputs.pr).action == 'opened' &&
+      fromJSON(needs.event.outputs.pr).author != 'scylladbbot' &&
+      !endsWith(fromJSON(needs.event.outputs.pr).author, '[bot]')
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Assign author to PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ fromJSON(needs.event.outputs.pr).number }}
+          AUTHOR: ${{ fromJSON(needs.event.outputs.pr).author }}
+        run: gh api -X POST "repos/$GH_REPO/issues/$NUMBER/assignees" -f "assignees[]=$AUTHOR"

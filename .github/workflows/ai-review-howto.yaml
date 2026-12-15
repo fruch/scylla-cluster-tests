@@ -1,29 +1,39 @@
 name: AI review how-to comment
 # Posts one comment on each new PR with the commands that request the AI reviewers.
 # Design: docs/plans/ai-tooling/review-tools/spec.md
-# pull_request_target gives the token write access on fork PRs. The job never checks
-# out or runs code from the PR, and reads PR fields only through env variables.
+# Runs on workflow_run of 'PR event' (pr-event-record.yaml), so the token can write
+# on fork PRs without pull_request_target; see pr-event-read.yaml. The job never
+# checks out or runs code from the PR, and reads PR fields only through env variables.
 on:
-  pull_request_target:
-    types: [opened, ready_for_review]
-    branches:
-      - master
+  workflow_run:
+    workflows: ['PR event']
+    types: [completed]
 
 permissions: {}
 
 jobs:
+  event:
+    if: github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/pr-event-read.yaml
+
   comment:
+    needs: event
     if: >-
-      github.event.pull_request.draft == false &&
-      !startsWith(github.event.pull_request.title, '[Backport') &&
-      !contains(github.event.pull_request.labels.*.name, 'skip-review')
+      contains(fromJSON('["opened", "ready_for_review"]'), fromJSON(needs.event.outputs.pr).action) &&
+      fromJSON(needs.event.outputs.pr).base == 'master' &&
+      fromJSON(needs.event.outputs.pr).draft == false &&
+      !startsWith(fromJSON(needs.event.outputs.pr).title, '[Backport') &&
+      !contains(fromJSON(needs.event.outputs.pr).labels, 'skip-review')
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_NUMBER: ${{ fromJSON(needs.event.outputs.pr).number }}
     steps:
       - name: Post the comment once
         run: |

@@ -54,22 +54,22 @@ stress_cmd_r:
   - "cassandra-stress read no-warmup cl=QUORUM duration=$duration -mode connectionsPerHost=8 cql3 native -rate 'threads=$threads $throttle' -col 'size=FIXED(1024) n=FIXED(1)' -pop seq=15000001..20000000"
   - >-
     latte run --function read --consistency QUORUM --duration $duration --threads $threads --concurrency $concurrency $throttle
-    --replica-selection least-in-flight --tokio-event-interval 2
+    --replica-selection least-in-flight --tokio-event-interval $event_interval
     --start-cycle 1 --end-cycle 5000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration --threads $threads --concurrency $concurrency $throttle
-    --replica-selection least-in-flight --tokio-event-interval 2
+    --replica-selection least-in-flight --tokio-event-interval $event_interval
     --start-cycle 5000001 --end-cycle 10000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration --threads $threads --concurrency $concurrency $throttle
-    --replica-selection least-in-flight --tokio-event-interval 2
+    --replica-selection least-in-flight --tokio-event-interval $event_interval
     --start-cycle 10000001 --end-cycle 15000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function read --consistency QUORUM --duration $duration --threads $threads --concurrency $concurrency $throttle
-    --replica-selection least-in-flight --tokio-event-interval 2
+    --replica-selection least-in-flight --tokio-event-interval $event_interval
     --start-cycle 15000001 --end-cycle 20000001 -P row_count=650000005 -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
 
@@ -78,7 +78,9 @@ perf_gradual_throttle_steps:
   read_cs:
     - {name: 'cs-unthrottled', threads: 620, rate: 'unthrottled'}
   read_latte:
-    - {name: 'latte-unthrottled', threads: 32, concurrency: 20, rate: 'unthrottled'}
+    - {name: 'latte-ev2', threads: 32, concurrency: 20, event_interval: 2, rate: 'unthrottled'}
+    - {name: 'latte-ev4', threads: 32, concurrency: 20, event_interval: 4, rate: 'unthrottled'}
+    - {name: 'latte-ev8', threads: 32, concurrency: 20, event_interval: 8, rate: 'unthrottled'}
 
 perf_gradual_step_duration:
   read_cs: '15m'

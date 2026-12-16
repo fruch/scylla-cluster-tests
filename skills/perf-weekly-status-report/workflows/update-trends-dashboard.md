@@ -99,7 +99,8 @@ opening the old link.
 
 ## Phase 3: Report
 
-Add the dashboard link to the summary you give the user, and to the email if they want it there.
+Add the dashboard link to the summary you give the user. The email already links it from the
+Summary box (the Trends row of `references/html-template.md`).
 Mention any chart whose newest master point is more than 10% worse than the median of the previous
 4 weeks. Only call it a regression if Argus also flagged the point, or the user agrees.
 
@@ -113,4 +114,5 @@ Only when the URL above is gone, or the user asks for a separate one:
 3. One `ArtifactData` `batch`: `dash/meta` `{title: "Perf Weekly Trends"}`, `datasets/runs`
    `{title: "Perf weekly runs, 6 months", description, source, updated, staleAfterHours: 192, edit}`,
    and `files/index.html` from the template.
-4. Update the URL at the top of this file in a PR.
+4. Update the URL at the top of this file, in the Trends row of `references/html-template.md` and
+   in the two example reports, in a PR.

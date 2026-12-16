@@ -300,7 +300,7 @@ for exclusion, thresholds are resolved, and each workload has one latest run sel
 
 1. Generate the HTML file with these sections:
    - Header (solid navy background `#1a237e`, title, date range). Subtitle text varies by build type: "Master (~dev) builds only" or "Release builds only".
-   - Summary box. **Counts follow the Overview rows: the latest run per version, test and workload.** Total must equal Passed + Failed/Error + Running. Exclude manual re-runs, CapacityReservationError runs and aborted-then-re-run runs from the counts. List only the versions whose results are reported, one per line, each with its test count -- these add up to Total Tests. Add a note line giving the number of scheduled runs actually executed and how many failed.
+   - Summary box. **Counts follow the Overview rows: the latest run per version, test and workload.** Total must equal Passed + Failed/Error + Running. Exclude manual re-runs, CapacityReservationError runs and aborted-then-re-run runs from the counts. List only the versions whose results are reported, one per line, each with its test count -- these add up to Total Tests. Add a note line giving the number of scheduled runs actually executed and how many failed. End it with the Trends row linking the Perf Weekly Trends dashboard (in [html-template.md](../references/html-template.md)); readers only learn about the dashboard from this email.
    - "Issues Found in the Runs" (warning banner; optional hierarchical summary. Previously called "Conclusion")
    - New Issues - Regression (issues created during the period, if any)
    - Reproduced Issues (pre-existing issues seen again this week)
@@ -563,6 +563,9 @@ This ensures the user has final control over the section wording, warning banner
      for markup and section order, not for which conditional sections a given week has: the release
      example carries no `Investigation in progress` marker because every failure there was linked,
      and a week with no new tickets carries no "New Issues - Regression" table.
+32. Verify the Summary box ends with the Trends row linking the Perf Weekly Trends dashboard
+     (`grep -c 'UFWcoRLTBXfJdsdJb7Wtnd'` must be 1), and that an email draft's plain-text `body`
+     carries the same link
 
 **Exit criteria:** Report is ready for email distribution.
 

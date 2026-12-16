@@ -89,10 +89,15 @@ Counts are **per run** (each workload = 1 run), not per test group. A test with 
     <td style="color:#dc3545;font-weight:bold;padding:3px 15px 3px 0;">{failed_runs}</td>
     <td colspan="2"></td>
   </tr>
+  <tr><td colspan="4" style="padding:8px 0 0 0;"><strong>Trends:</strong> 6 months of these tests, one line per branch, on the <a href="https://claude.ai/artifact/UFWcoRLTBXfJdsdJb7Wtnd" style="color:#1a237e;">Perf Weekly Trends dashboard</a></td></tr>
   </table>
 </td>
 </tr>
 ```
+
+The Trends row is always there, in master and release reports alike: the email is how readers find
+the dashboard. Keep its URL in step with the one in
+[update-trends-dashboard.md](../workflows/update-trends-dashboard.md).
 
 ## "Issues Found in the Runs" Box (hierarchical bullet points)
 

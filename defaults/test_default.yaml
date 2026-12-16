@@ -403,6 +403,7 @@ adaptive_timeout_store_metrics: true
 adaptive_timeout_multipliers: {}
 
 perf_gradual_write_preload_data: false
+perf_preload_repair: true
 perf_gradual_perf_stat: false
 perf_gradual_latency_limit:
   default:

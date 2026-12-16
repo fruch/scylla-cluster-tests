@@ -183,6 +183,21 @@ class PerfStatResult(StaticGenericResultTable):
         ]
 
 
+class PreloadTimingResult(StaticGenericResultTable):
+    """How long the preload of a perf test wrote and how long the repair after it took; hidden in the UI,
+    read with `argus run results`.
+    """
+
+    class Meta:
+        name = "preload timing"
+        description = "Duration and write rate of the preload, and duration of the repair after it"
+        Columns = [
+            ColumnMetadata(name="preload time", unit="s", type=ResultType.DURATION, visible=False),
+            ColumnMetadata(name="preload op rate", unit="op/s", type=ResultType.INTEGER, visible=False),
+            ColumnMetadata(name="repair time", unit="s", type=ResultType.DURATION, visible=False),
+        ]
+
+
 class ManagerRestoreBenchmarkResult(StaticGenericResultTable):
     class Meta:
         name = "Regular L&S restore benchmark"

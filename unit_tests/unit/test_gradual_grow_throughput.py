@@ -719,3 +719,40 @@ def test_current_throttle_offers_the_whole_rate(rate, num_loaders, expected):
         {"rate": rate}, num_loaders, 1, stress_cmd
     )
     assert throttle == expected
+
+
+@pytest.mark.parametrize("tablets", [False, True])
+def test_repair_after_preload_repairs_vnodes_and_tablets(tablets):
+    """Every node repairs its primary ranges; the tablet keyspaces get one cluster repair, only with tablets."""
+    nodes = [MagicMock(name=f"node{i}") for i in range(3)]
+    instance = SimpleNamespace(db_cluster=SimpleNamespace(data_nodes=nodes), log=logging.getLogger(__name__))
+    with (
+        patch.object(gradual_grow_module, "is_tablets_feature_enabled", return_value=tablets),
+        patch.object(gradual_grow_module, "temporarily_disable_auto_repair"),
+    ):
+        gradual_grow_module.PerformanceRegressionPredefinedStepsTest.repair_after_preload(instance)
+
+    for node in nodes:
+        assert node.run_nodetool.call_args_list[0].kwargs["sub_cmd"] == "repair"
+        assert node.run_nodetool.call_args_list[0].kwargs["args"] == "-pr"
+    cluster_repairs = [c for c in nodes[0].run_nodetool.call_args_list if c.kwargs["sub_cmd"] == "cluster repair"]
+    assert len(cluster_repairs) == int(tablets)
+
+
+def test_report_preload_timing_sends_hidden_columns():
+    """The preload timings go to Argus as one row, in columns hidden in the UI."""
+    argus_client = MagicMock()
+    instance = SimpleNamespace(
+        test_config=SimpleNamespace(argus_client=lambda: argus_client), log=logging.getLogger(__name__)
+    )
+    gradual_grow_module.PerformanceRegressionPredefinedStepsTest._report_preload_timing(
+        instance, 3600.4, 180000.6, 1200
+    )
+
+    table = argus_client.submit_results.call_args.args[0]
+    assert not any(column.visible for column in table.columns)
+    assert {cell.column: cell.value for cell in table.results} == {
+        "preload time": 3600,
+        "preload op rate": 180001,
+        "repair time": 1200,
+    }

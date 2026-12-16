@@ -20,10 +20,11 @@ from performance_regression_test import PerformanceRegressionTest
 from sdcm.argus_results import (
     LATENCY_ERROR_THRESHOLDS,
     PerfStatResult,
+    PreloadTimingResult,
     send_best_throughput_result_to_argus,
     send_goodput_results_to_argus,
 )
-from sdcm.cluster import SCYLLA_DIR
+from sdcm.cluster import HOUR_IN_SEC, SCYLLA_DIR
 from sdcm.db_stats import PrometheusDBStats
 from sdcm.sct_events import Severity
 from sdcm.sct_events.system import TestFrameworkEvent
@@ -42,6 +43,7 @@ from sdcm.utils.dataset_sizing import (
     split_stress_commands,
 )
 from sdcm.utils.decorators import latency_calculator_decorator
+from sdcm.utils.features import is_tablets_feature_enabled
 from sdcm.utils.latency import (
     BestThroughputStep,
     analyze_hdr_percentiles,
@@ -68,6 +70,7 @@ from sdcm.utils.rate_search import (
     RateSearchConfig,
     in_flight_for,
 )
+from sdcm.utils.tablets.common import temporarily_disable_auto_repair
 
 # SCT-1750: same instructions per op but more cycles means a slower host under the node,
 # more instructions per op means scylla does more work per op. Few events, so they share the counters less.
@@ -512,8 +515,10 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
         self.run_fstrim_on_all_db_nodes()
         # run a write workload as a preparation
         if workload.preload_data and not skip_optional_stage("perf_preload_data"):
-            self.preload_data()
+            preload_time, preload_op_rate = self.preload_data()
             self.run_post_prepare_cql(workload=workload)
+            repair_time = self.repair_after_preload() if self.params.get("perf_preload_repair") else 0
+            self._report_preload_timing(preload_time, preload_op_rate, repair_time)
             self.wait_no_compactions_running(n=400, sleep_time=120)
             # In the test_read performance test, we observed that even without any write operations, compactions were occurring.
             # These compactions are a result of tablet splits and can happen several minutes after the wait_no_compactions function
@@ -524,9 +529,10 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             self.wait_for_no_tablets_splits()
             self.run_fstrim_on_all_db_nodes()
 
-        self.run_gradual_increase_load(
-            workload=workload, stress_num=stress_num, num_loaders=num_loaders, test_name=test_name
-        )
+        if not skip_optional_stage("main_load"):
+            self.run_gradual_increase_load(
+                workload=workload, stress_num=stress_num, num_loaders=num_loaders, test_name=test_name
+            )
 
     def split_commands_per_loader(self, workload: Workload, num_loaders: int) -> Workload:
         """Give the workload one stress command per loader, so every loader generates load whatever n_loaders is.
@@ -597,6 +603,7 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             self.log.debug("Next compaction strategy will be used %s", compaction_strategy)
             params["compaction_strategy"] = compaction_strategy
 
+        start = time.perf_counter()
         for stress_cmd in population_commands:
             params.update(
                 {
@@ -609,10 +616,47 @@ class PerformanceRegressionPredefinedStepsTest(PerformanceRegressionTest):
             self.log.debug(f"RUNNING stress cmd: {stress_cmd}")
             stress_queue.append(self.run_stress_thread(**params))
 
+        results = []
         for stress in stress_queue:
-            self.get_stress_results(queue=stress, store_results=False)
+            results.extend(self.get_stress_results(queue=stress, store_results=False) or [])
 
-        self.log.info("Dataset has been populated")
+        elapsed = time.perf_counter() - start
+        op_rate = self._aggregate_ops_rate(results, num_loaders=1, num_commands=1)
+        self.log.info("Dataset has been populated in %.0f seconds, at %.0f ops/s", elapsed, op_rate)
+        return elapsed, op_rate
+
+    def repair_after_preload(self):
+        """Give every replica the whole dataset after a preload written below CL=ALL.
+
+        `nodetool repair -pr` on every node covers each vnode token range once and skips tablet keyspaces;
+        `nodetool cluster repair` repairs the tablet keyspaces.
+        """
+        nodes = self.db_cluster.data_nodes
+        start = time.perf_counter()
+        for node in nodes:
+            self.log.info("Repairing the primary ranges of %s after the preload", node.name)
+            node.run_nodetool(sub_cmd="repair", args="-pr", timeout=3 * HOUR_IN_SEC, long_running=True, retry=0)
+        if is_tablets_feature_enabled(nodes[0]):
+            self.log.info("Repairing the tablet keyspaces after the preload")
+            with temporarily_disable_auto_repair(nodes[0]):
+                nodes[0].run_nodetool(sub_cmd="cluster repair", timeout=3 * HOUR_IN_SEC, long_running=True, retry=0)
+        elapsed = time.perf_counter() - start
+        self.log.info("Repair after the preload took %.0f seconds", elapsed)
+        return elapsed
+
+    def _report_preload_timing(self, preload_time: float, preload_op_rate: float, repair_time: float):
+        table = PreloadTimingResult()
+        for column, value in (
+            ("preload time", round(preload_time)),
+            ("preload op rate", round(preload_op_rate)),
+            ("repair time", round(repair_time)),
+        ):
+            table.add_result(column=column, row="preload", value=value, status=Status.UNSET)
+        # not submit_results_to_argus: it turns an Argus validation failure into an ERROR event that fails the test
+        try:
+            self.test_config.argus_client().submit_results(table)
+        except Exception as exc:  # noqa: BLE001
+            self.log.warning("Failed to send the preload timing to Argus: %s", exc)
 
     def prepare_schema(self, workload: Workload):
         if workload.prepare_schema and (prepare_stress_cmds := self.params.get("prepare_stress_cmd")):

@@ -138,6 +138,17 @@ If true, preload data (via [`prepare_write_cmd`](stress-commands-and-load-genera
 **type:** bool
 
 
+<a id="perf_preload_repair"></a>
+
+## **perf_preload_repair** / SCT_PERF_PRELOAD_REPAIR
+
+If true, repair the cluster after the preload of the gradual performance test (`nodetool repair` on every node, and `nodetool cluster repair` when tablets are enabled). Lets the preload write unthrottled at a CL lower than ALL and still give every replica the whole dataset before the steps start.
+
+**default:** True
+
+**type:** bool
+
+
 <a id="perf_gradual_perf_stat"></a>
 
 ## **perf_gradual_perf_stat** / SCT_PERF_GRADUAL_PERF_STAT

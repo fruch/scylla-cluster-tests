@@ -116,6 +116,12 @@ class PerformanceConfigMixin(BaseModel):
         "have a chance of applying; not needed for INSERT-based write "
         "workloads on a fresh table.",
     )
+    perf_preload_repair: Boolean = SctField(
+        description="If true, repair the cluster after the preload of the gradual performance test "
+        "(`nodetool repair` on every node, and `nodetool cluster repair` when tablets are enabled). "
+        "Lets the preload write unthrottled at a CL lower than ALL and still give every replica the "
+        "whole dataset before the steps start.",
+    )
     perf_gradual_perf_stat: Boolean = SctField(
         description="If true, run `perf stat` on the scylla process of every DB node for 60 seconds "
         "in each step of the gradual performance test, and report to Argus its instructions, cycles "

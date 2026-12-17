@@ -405,10 +405,11 @@ What the author sees at each hop:
 > `chore(hydra): create image` commit. The
 > [`backport-hydra-fixup`](../.github/workflows/backport-hydra-fixup.yaml)
 > workflow drops it, as it drops `master`'s image commit, because its subject is
-> already on a release branch. It then adds `New Hydra Version` to build an image
-> for the hop's branch. Check its comment on the hop PR. If the fixup could not
-> run, drop that commit by hand, force-push, then remove and add
-> `New Hydra Version`.
+> already on a release branch. On `branch-2025.1` it then adds `New Hydra Version`
+> to build an image for the hop's branch; the other branches build it from the
+> inputs. Check its comment on the hop PR. If the fixup could not run, drop that
+> commit by hand and force-push (on `branch-2025.1`, then remove and add
+> `New Hydra Version`).
 
 ### 3.4 Resolving Backport Conflicts
 
@@ -498,8 +499,9 @@ with the PR workflow and reduced Jenkins dependency.
 | [`claude`](../.github/workflows/claude.yml) | `@claude` mention in comments/issues | Triggers Claude AI agent for code tasks |
 | [`skill-review`](../.github/workflows/skill-review.yml) | PR touching `skills/**` | Reviews skill definitions for quality |
 | [`call_jira_sync`](../.github/workflows/call_jira_sync.yml) | PR events | Syncs PR status to Jira tickets |
-| [`build-docker-image`](../.github/workflows/build-docker-image.yaml) | `New Hydra Version` label | Builds and pushes a new Hydra Docker image |
-| [`hydra-image`](../.github/workflows/hydra-image.yaml) | PR or push changing `Dockerfile`, `uv.lock`, `pyproject.toml` | Builds `scylladb/hydra:h-<hash>` with buildx; publishes only on push (experiment SCT-1496) |
+| [`build-docker-image`](../.github/workflows/build-docker-image.yaml) | `New Hydra Version` label | Old flow, removed once `branch-2025.1` has its build workflow: builds and pushes a new Hydra Docker image |
+| [`hydra-image`](../.github/workflows/hydra-image.yaml) | PR or push changing `Dockerfile`, `uv.lock`, `pyproject.toml` | Builds `scylladb/hydra:h-<hash>` with buildx; checks `uv.lock` on a PR; publishes only on push |
+| [`hydra-image-publish`](../.github/workflows/hydra-image-publish.yaml) | `branch-2025.1` image build of a PR (`workflow_run`) | Pushes the image of a labeled `branch-2025.1` PR and commits `docker/env/version` |
 | [`test-hydra-macos`](../.github/workflows/test-hydra-macos.yaml) | `test-macos` label | Tests Hydra on macOS runners |
 | [`stale`](../.github/workflows/stale.yml) | Daily cron | Marks issues stale after 2 years, PRs after 1 year |
 | [`scan-issue-refs`](../.github/workflows/scan-issue-refs.yaml) | Weekly | Publishes the issue refs SCT branches use to S3 |
@@ -574,7 +576,7 @@ PR metadata.
 | **Provision tests** | `test-provision`, `test-provision-<backend>`, `test-provision-<backend>-reuse` | Trigger backend-specific provision tests |
 | **Provision version** | `test-provision-scylla-master` | Run the provision tests on Scylla master instead of the latest release |
 | **Integration** | `test-integration` | Trigger integration test suite |
-| **Docker image** | `New Hydra Version` | Build and push a new Hydra Docker image |
+| **Docker image** | `New Hydra Version` | Build and push a new Hydra Docker image, on `branch-2025.1` only (see section 7.3) |
 | **macOS** | `test-macos` | Trigger macOS Hydra test |
 | **Backport status** | `conflicts` | Added to backport PRs with cherry-pick conflicts |
 | **Stale** | `no-issue-activity`, `no-pr-activity` | Auto-applied by the stale bot |
@@ -662,6 +664,14 @@ Dependencies are managed via `pyproject.toml` and `uv.lock`. Security considerat
 - Pin versions in `pyproject.toml`; the resolved versions captured in `uv.lock`
   ensure reproducible builds
 - Check for known vulnerabilities before merging dependency updates
+
+**Getting a new hydra image.** On `master` and the release branches with a root
+`Dockerfile`, the image tag is `h-<hash>` of `Dockerfile`, `uv.lock` and
+`pyproject.toml`. A PR that changes them needs no label: CI builds the image
+locally until the merge publishes it. Run `uv lock` before you push; the
+`hydra-image` check fails on a stale `uv.lock`. On `branch-2025.1`, add
+`New Hydra Version`: the image is built, pushed, and committed to
+`docker/env/version` on the PR.
 
 <!-- TODO: set up automated vulnerability scanning (e.g., Dependabot, Snyk, or Renovate) -->
 

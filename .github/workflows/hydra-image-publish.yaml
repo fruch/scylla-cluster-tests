@@ -1,0 +1,131 @@
+# Publish the hydra image of a branch-2025.1 pull request (SCT-1570, see
+# docs/plans/github-actions/hydra-image-build/spec.md, split flow).
+# hydra-image-pr-build.yaml on branch-2025.1 builds the image on pull_request, with
+# no secret and a read-only token, and uploads it. This workflow runs on
+# workflow_run, always from master. It never checks out or runs code from the
+# pull request: it checks the PR through the API, loads the image tarball (which
+# runs nothing), pushes it, and commits docker/env/version and requirements.txt.
+#
+# The `workflows:` name must match the build workflow's `name:`. A rename stops
+# the publish.
+name: Publish hydra image for a PR
+
+on:
+  workflow_run:
+    workflows: ['Build hydra image for a PR']
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  event:
+    # run only on the main repository, the secrets don't exist on forks
+    if: >-
+      github.repository == 'scylladb/scylla-cluster-tests'
+      && github.event.workflow_run.conclusion == 'success'
+    permissions:
+      actions: read
+      pull-requests: read
+    uses: ./.github/workflows/pr-event-read.yaml
+
+  publish:
+    needs: event
+    # A PR that moved on to a newer head gets nothing: the maintainer adds the label again.
+    if: >-
+      fromJSON(needs.event.outputs.pr).current
+      && fromJSON(needs.event.outputs.pr).label == 'New Hydra Version'
+      && fromJSON(needs.event.outputs.pr).base == 'branch-2025.1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: read      # download the image artifact
+      contents: write    # the version commit, when the PR branch is in this repository
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      PR: ${{ fromJSON(needs.event.outputs.pr).number }}
+      AUTHOR: ${{ fromJSON(needs.event.outputs.pr).author }}
+      AUTHOR_TYPE: ${{ fromJSON(needs.event.outputs.pr).author_type }}
+      HEAD_REPO: ${{ fromJSON(needs.event.outputs.pr).head_repo }}
+      HEAD_REF: ${{ fromJSON(needs.event.outputs.pr).head_ref }}
+      HEAD_SHA: ${{ fromJSON(needs.event.outputs.pr).head_sha }}
+    steps:
+      - name: Check the author
+        id: author
+        env:
+          TEAM_TOKEN: ${{ secrets.AUTO_BACKPORT_TOKEN }}
+        run: |
+          # As build-docker-image.yaml did: a bot, or a member of team dev.
+          if [[ "$AUTHOR_TYPE" == "Bot" ]]; then
+            echo "author $AUTHOR is a bot"
+          elif [[ "$(GH_TOKEN=$TEAM_TOKEN gh api "orgs/scylladb/teams/dev/memberships/$AUTHOR" --jq .state 2>/dev/null)" == "active" ]]; then
+            echo "author $AUTHOR is in team dev"
+          else
+            echo "::notice::author $AUTHOR is not in team dev, no image is published"
+            exit 0
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: Download the image
+        if: steps.author.outputs.ok == 'true'
+        run: gh run download "$RUN_ID" --name hydra-image --dir hydra-image
+
+      - name: Check the tag
+        if: steps.author.outputs.ok == 'true'
+        id: tag
+        run: |
+          tag=$(head -c 64 hydra-image/tag | tr -d '\n')
+          [[ "$tag" =~ ^[0-9]+\.[0-9]+-PR[0-9]+-[0-9a-f]{7}$ ]] || { echo "::error::bad tag '$tag'"; exit 1; }
+          version=$(gh api "repos/$GH_REPO/contents/docker/env/version?ref=$HEAD_SHA" -H "Accept: application/vnd.github.raw")
+          expected="$(cut -d'-' -f1 <<< "$version" | awk -F. '{print $1"."$2+1}')-PR${PR}-${HEAD_SHA:0:7}"
+          [[ "$tag" == "$expected" ]] || { echo "::error::artifact tag $tag, expected $expected"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "image=scylladb/hydra:v${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Docker Hub
+        if: steps.author.outputs.ok == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push the image
+        if: steps.author.outputs.ok == 'true'
+        env:
+          IMAGE: ${{ steps.tag.outputs.image }}
+        run: |
+          # A tag is never overwritten.
+          if docker buildx imagetools inspect "docker.io/$IMAGE" > /dev/null 2>&1; then
+            echo "$IMAGE is on Docker Hub already"
+            exit 0
+          fi
+          zstd -dc hydra-image/image.tar.zst | docker load
+          docker image inspect "$IMAGE" > /dev/null || { echo "::error::the tarball has no $IMAGE"; exit 1; }
+          docker push "$IMAGE"
+
+      - name: Commit the version on the PR head
+        if: steps.author.outputs.ok == 'true'
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          # GITHUB_TOKEN can't push to the backport bot's fork; its own token can, as in backport-hydra-fixup.yaml.
+          # Another fork takes GITHUB_TOKEN only when its author allows edits from maintainers.
+          PUSH_TOKEN: ${{ fromJSON(needs.event.outputs.pr).head_repo == 'scylladbbot/scylla-cluster-tests' && secrets.AUTO_BACKPORT_TOKEN || github.token }}
+        run: |
+          git init -q pr && cd pr
+          git config user.name 'scylla-sct[bot]'
+          git config user.email 'scylla-sct[bot]@users.noreply.github.com'
+          git remote add origin "https://x-access-token:${PUSH_TOKEN}@github.com/${HEAD_REPO}.git"
+          git fetch -q --depth 1 origin "$HEAD_SHA"
+          git checkout -q FETCH_HEAD
+          echo "$TAG" > docker/env/version
+          # requirements.txt comes from the build: only this one path, size-capped
+          head -c 2000000 ../hydra-image/requirements.txt > requirements.txt
+          git add docker/env/version requirements.txt
+          git commit -q -m "chore(hydra): create image $TAG"
+          git show --stat HEAD
+          # No force: when the branch moved after HEAD_SHA, the push is refused.
+          if ! git push origin "HEAD:refs/heads/${HEAD_REF}"; then
+            echo "::error::could not push to ${HEAD_REPO}:${HEAD_REF}. The image is on Docker Hub: commit '$TAG' to docker/env/version by hand."
+            exit 1
+          fi

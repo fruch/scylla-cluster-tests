@@ -150,6 +150,15 @@ def repo(tmp_path, monkeypatch):
     return path
 
 
+def test_needs_label_only_without_the_hash_flow_workflow(repo):
+    """A branch-2025.1 layout gets the label; a branch with hydra-image.yaml tags its image by hash."""
+    commit(repo, "release tip", **{"docker/env/version": "1.131\n"})
+    assert fixup.needs_label(str(repo), "branch-2026.1")
+
+    commit(repo, "hash flow", **{".github/workflows/hydra-image.yaml": "name: Hydra image\n"})
+    assert not fixup.needs_label(str(repo), "branch-2026.1")
+
+
 def test_fix_branch_drops_conflicted_hydra_commit(repo):
     """The #14337 shape: a dependency commit, then master's image commit with conflict markers."""
     commit(repo, "release tip", **{"docker/env/version": "1.131-PR1-abc\n", "pyproject.toml": "deps = []\n"})

@@ -3,9 +3,10 @@ name: Fix hydra image on backport PRs
 # `chore(hydra): create image` commit (or, on a cascade backport, the previous
 # release branch's) and with master's uv.lock hunks.
 # After the backport bot's run finishes, this drops that commit, re-locks
-# uv.lock from the release branch inside each backported commit, and adds
-# `New Hydra Version` so build-docker-image.yaml builds an image for the
-# release branch. See .github/scripts/backport_hydra_fixup.py.
+# uv.lock from the release branch inside each backported commit. On a branch
+# without hydra-image.yaml (branch-2025.1) it adds `New Hydra Version`, so
+# hydra-image-pr-build.yaml builds an image for the release branch.
+# See .github/scripts/backport_hydra_fixup.py.
 #
 # Triggered by workflow_run rather than pull_request_target: GitHub always
 # runs this file from master, no PR can start it, and it never checks out

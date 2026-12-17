@@ -14,9 +14,11 @@ For every open bot backport that touches the hydra image inputs, this script:
    uv.lock inside each commit that changes it, starting from the release branch's
    lock and upgrading only the packages the original master commit bumped;
 2. force-pushes, with a lease on the head SHA it read, so a concurrent push wins;
-3. when no conflict markers are left and every re-lock worked, removes ``conflicts``,
-   marks the PR ready and adds ``New Hydra Version``, which makes
-   build-docker-image.yaml build an image for the release branch;
+3. when no conflict markers are left and every re-lock worked, removes ``conflicts``
+   and marks the PR ready. On a release branch without hydra-image.yaml (the
+   branch-2025.1 layout) it also adds ``New Hydra Version``, which builds an image
+   for that branch. A branch with hydra-image.yaml tags its image by a hash of the
+   inputs, and CI builds it from the PR with no label;
 4. comments with the outcome. That comment marks the PR as handled.
 
 uv runs as ``uvx uv@<constraints.uv from renovate.json>``, the version Renovate uses,
@@ -59,6 +61,7 @@ RELEASE_GLOBS = [
 ]
 CONFLICT_RE = re.compile(r"^(<{7}|>{7})( |$)", re.MULTILINE)
 RENOVATE_JSON = Path(__file__).resolve().parents[2] / "renovate.json"
+HASH_FLOW_WORKFLOW = ".github/workflows/hydra-image.yaml"
 FAILED_FILE_ENV = "BACKPORT_HYDRA_FIXUP_FAILED"
 DROP_ENV = "BACKPORT_HYDRA_FIXUP_DROP"
 
@@ -175,6 +178,11 @@ def built_elsewhere(workdir: str, subject: str) -> bool:
     return subject in found.splitlines()
 
 
+def needs_label(workdir: str, base_ref: str) -> bool:
+    """Whether the release branch builds its image on the label: it has no hash-flow workflow."""
+    return not run("git", "ls-tree", "--name-only", base_ref, "--", HASH_FLOW_WORKFLOW, cwd=workdir).strip()
+
+
 def fix_branch(workdir: str, base_ref: str) -> tuple[str, list[str], list[str], list[str]]:
     """Rewrite HEAD in place. Returns (merge-base, dropped commits, relock failures, files with markers)."""
     merge_base = run("git", "merge-base", "HEAD", base_ref, cwd=workdir).strip()
@@ -247,8 +255,11 @@ def process(pr: dict, workdir: str, repo: str, dry_run: bool, push_url: str | No
     print(run("git", "log", "--format=%h %s", f"{merge_base}..HEAD", cwd=workdir))
     print(f"dropped: {dropped or 'none'}\nrelock failures: {failures or 'none'}\nconflict markers: {markers or 'none'}")
     clean = not failures and not markers
+    label = needs_label(workdir, f"origin/{base}")
     if dry_run:
-        print(f"dry run: would {'push and ' if new_head != old_head else ''}{'label' if clean else 'comment only'}")
+        print(
+            f"dry run: would {'push and ' if new_head != old_head else ''}{'label' if clean and label else 'comment only'}"
+        )
         print("::endgroup::")
         return
     if new_head != old_head:
@@ -275,12 +286,16 @@ def process(pr: dict, workdir: str, repo: str, dry_run: bool, push_url: str | No
             gh("pr", "edit", str(number), "--remove-label", CONFLICTS_LABEL, repo=repo)
         if pr["isDraft"]:
             gh("pr", "ready", str(number), repo=repo)
-        gh("pr", "edit", str(number), "--add-label", HYDRA_LABEL, repo=repo)
-        lines.append(f"Added `{HYDRA_LABEL}` to build an image for `{base}`.")
+        if label:
+            gh("pr", "edit", str(number), "--add-label", HYDRA_LABEL, repo=repo)
+            lines.append(f"Added `{HYDRA_LABEL}` to build an image for `{base}`.")
+        else:
+            lines.append(f"`{base}` tags the hydra image by a hash of its inputs: CI builds it, no label needed.")
     else:
         lines.append("Still needs a person:")
         lines += [f"- relock: {f}" for f in failures] + [f"- conflict markers in `{m}`" for m in markers]
-        lines.append(f"After fixing, add `{HYDRA_LABEL}` to build the image.")
+        if label:
+            lines.append(f"After fixing, add `{HYDRA_LABEL}` to build the image.")
     gh("pr", "comment", str(number), "--body", "\n".join(lines), repo=repo)
     print("::endgroup::")
 

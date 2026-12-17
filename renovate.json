@@ -110,10 +110,7 @@
       "matchPackageNames": [
         "!scylla-driver"
       ],
-      "enabled": true,
-      "addLabels": [
-        "New Hydra Version"
-      ]
+      "enabled": true
     },
     {
       "groupName": "all non-major dependencies",
@@ -128,10 +125,7 @@
       "matchManagers": [
         "pep621"
       ],
-      "enabled": false,
-      "addLabels": [
-        "New Hydra Version"
-      ]
+      "enabled": false
     },
     {
       "matchPackageNames": [
@@ -140,10 +134,7 @@
       "matchManagers": [
         "pep621"
       ],
-      "enabled": true,
-      "addLabels": [
-        "New Hydra Version"
-      ]
+      "enabled": true
     },
     {
       "description": "Run the artifacts tests, which run scylla-doctor, on scylla-doctor bumps",
@@ -218,19 +209,6 @@
         "scylladb/spresso"
       ],
       "enabled": false
-    },
-    {
-      "description": "uv bumps change the hydra image, and the image build re-locks uv.lock with the new uv",
-      "matchManagers": [
-        "custom.regex"
-      ],
-      "matchPackageNames": [
-        "uv"
-      ],
-      "enabled": true,
-      "addLabels": [
-        "New Hydra Version"
-      ]
     }
   ],
   "vulnerabilityAlerts": {

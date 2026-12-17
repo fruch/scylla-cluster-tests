@@ -7,7 +7,8 @@
 #     uses: ./.github/workflows/pr-event-read.yaml
 #
 # and read `fromJSON(needs.event.outputs.pr)`: number, action, label, author,
-# base, draft, title, labels and current. `current` is false when the PR has
+# author_type, base, draft, title, labels, head_repo, head_ref, head_sha and
+# current. `current` is false when the PR has
 # moved on to a newer head since the event. The event still counts: an `opened`
 # event has no second chance. A consumer that acts on the code of the PR checks
 # `current`, since the event of the newer head comes next.
@@ -70,7 +71,8 @@ jobs:
           event=$(jq -c --arg action "$action" --arg label "$label" --arg sha "$HEAD_SHA" '{
             number, action: $action,
             label: (if $label != "" and any(.labels[]; .name == $label) then $label else "" end),
-            author: .user.login, base: .base.ref, draft, title, labels: [.labels[].name],
+            author: .user.login, author_type: .user.type, base: .base.ref, draft, title, labels: [.labels[].name],
+            head_repo: .head.repo.full_name, head_ref: .head.ref, head_sha: .head.sha,
             current: (.head.sha == $sha)}' pull.json)
           echo "$event"
           echo "pr=$event" >> "$GITHUB_OUTPUT"

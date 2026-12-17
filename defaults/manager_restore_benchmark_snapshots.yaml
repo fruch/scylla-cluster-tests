@@ -140,6 +140,26 @@ sizes:  # size of backed up dataset in GB
       replication: "NetworkTopologyStrategy"
       rf: 3
     one_one_restore_params: None
+  perf_steps_650m_i8g_4xlarge:  # the predefined-throughput-steps preload, backed up from 3x i8g.4xlarge (SCT-2006)
+    tag: "sm_20261217112458UTC"
+    locations:
+      - "s3:manager-backup-tests-permanent-snapshots-us-east-1"
+    exp_timeout: 28800  # 8 hours
+    scylla_version: "2027.1"
+    number_of_nodes: 3
+    prohibit_verification_read: false
+    dataset:
+      schema:
+        keyspace1:
+          - standard1: 635
+      num_of_rows: 650000004
+      compaction: "IncrementalCompactionStrategy"
+      cl: "QUORUM"  # written at QUORUM with no repair
+      col_size: 1024
+      col_n: 1
+      replication: "NetworkTopologyStrategy"
+      rf: 3
+    one_one_restore_params: None
 
   ### Cloud(Siren) cluster backups
 

@@ -1,0 +1,18 @@
+#!groovy
+
+// trick from https://github.com/jenkinsci/workflow-cps-global-lib-plugin/pull/43
+def lib = library identifier: 'sct@snapshot', retriever: legacySCM(scm)
+
+managerPipeline(
+    backend: 'aws',
+    region: 'us-east-1',
+    provision_type: 'on_demand',
+    test_name: 'mgmt_cli_test.ManagerRestoreBenchmarkTests.test_restore_benchmark',
+    test_config: '''["test-cases/performance/perf-regression-predefined-throughput-steps.yaml", "configurations/arm_instance_types/i8g_4xlarge.yaml", "configurations/manager/perf_steps_dataset_snapshot.yaml", "configurations/object_storage_s3.yaml", "configurations/object_storage_native_method.yaml"]''',
+    // entry of defaults/manager_restore_benchmark_snapshots.yaml, from the prepare-backup-snapshot-perf-steps-i8g-4xlarge run
+    mgmt_reuse_backup_snapshot_name: 'perf_steps_650m_i8g_4xlarge',
+
+    post_behavior_db_nodes: 'destroy',
+    post_behavior_loader_nodes: 'destroy',
+    post_behavior_monitor_nodes: 'destroy'
+)

@@ -1108,10 +1108,16 @@ class ManagerHelperTests(ManagerTestFunctionsMixIn):
             location_list = self.locations
 
         self.log.info("Populate the cluster with data")
-        backup_size = self.params.get("mgmt_prepare_snapshot_size")  # in Gb
-        assert backup_size and backup_size >= 1, "Backup size must be at least 1Gb"
-
-        ks_name, cs_write_cmds = self.build_snapshot_preparer_cs_write_cmd(backup_size)
+        if backup_size := self.params.get("mgmt_prepare_snapshot_size"):  # in Gb
+            assert backup_size >= 1, "Backup size must be at least 1Gb"
+            ks_name, cs_write_cmds = self.build_snapshot_preparer_cs_write_cmd(backup_size)
+        else:
+            # Back up the dataset of another test-case as it writes it (e.g. the perf steps preload),
+            # so a restore gives that test the exact same data
+            cs_write_cmds = self.params.get("prepare_write_cmd")
+            assert cs_write_cmds, "Set mgmt_prepare_snapshot_size or prepare_write_cmd"
+            cs_write_cmds = [cs_write_cmds] if isinstance(cs_write_cmds, str) else cs_write_cmds
+            ks_name = self.params.get("perf_stress_keyspace") or "keyspace1"
         self.run_and_verify_stress_in_threads(cs_cmds=cs_write_cmds, stop_on_failure=True)
 
         self.log.info("Run backup and wait for it to finish")

@@ -1,0 +1,8 @@
+# Back up / restore the predefined-throughput-steps perf dataset (its prepare_write_cmd: keyspace1.standard1,
+# 650M rows of 1KB, RF=3) on the same cluster, to compare a restore with the c-s preload (SCT-2006).
+# Use on top of test-cases/performance/perf-regression-predefined-throughput-steps.yaml.
+use_mgmt: true
+# the Manager server runs on the monitor node: the steps test-case's t3.small (2GB) can't start it
+instance_type_monitor: 'm6i.large'
+test_duration: 600
+user_prefix: 'perf-steps-snapshot'

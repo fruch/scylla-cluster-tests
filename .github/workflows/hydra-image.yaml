@@ -44,6 +44,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Check that uv.lock matches pyproject.toml
+        # The Dockerfile runs `uv sync --frozen`, which builds from a stale lock without a word.
+        if: github.event_name == 'pull_request'
+        run: |
+          pip install "uv==$(jq -r .constraints.uv renovate.json)"
+          uv lock --check
+
       - name: Compute the image tag
         id: image
         run: |

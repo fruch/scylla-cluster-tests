@@ -76,8 +76,11 @@ def latte_params():
 
 
 def latte_values(cmd):
-    """The cycle range, row_count, offset and cycle-count duration of a latte command; None for a missing one."""
-    return {
+    """The cycle range, row_count, offset and cycle-count duration of a latte command; None for a missing one.
+
+    "end" is the last cycle: latte's --end-cycle is exclusive.
+    """
+    values = {
         name: int(match.group(1)) if (match := pattern.search(cmd)) else None
         for name, pattern in (
             ("start", LATTE_START),
@@ -87,6 +90,9 @@ def latte_values(cmd):
             ("cycles", LATTE_CYCLES),
         )
     }
+    if values["end"] is not None:
+        values["end"] -= 1
+    return values
 
 
 def latte_key(cmd, cycle):

@@ -176,9 +176,10 @@ def scale_latte_command(stress_cmd: str, scale: Fraction) -> str:
     """
     start, end = LATTE_START.search(stress_cmd), LATTE_END.search(stress_cmd)
     if start and end:
-        old_length = int(end.group(1)) - int(start.group(1)) + 1
-        scaled_start, scaled_end = _scaled_range(int(start.group(1)), int(end.group(1)), scale)
-        stress_cmd = _sub_value(LATTE_END, scaled_end, _sub_value(LATTE_START, scaled_start, stress_cmd))
+        # latte runs the cycles in [--start-cycle, --end-cycle)
+        old_length = int(end.group(1)) - int(start.group(1))
+        scaled_start, scaled_end = _scaled_range(int(start.group(1)), int(end.group(1)) - 1, scale)
+        stress_cmd = _sub_value(LATTE_END, scaled_end + 1, _sub_value(LATTE_START, scaled_start, stress_cmd))
         if cycles := LATTE_CYCLES.search(stress_cmd):
             new_cycles = (
                 scaled_end - scaled_start + 1
@@ -261,8 +262,10 @@ def scale_dataset_params(params: dict, scale: DatasetScale) -> dict[str, list[st
 
 def _range_end(stress_cmd: str) -> int | None:
     """The last cycle of a latte command, or the last key of a `seq=` range; None for a command without a range."""
-    match = LATTE_END.search(stress_cmd) if is_latte(stress_cmd) else SEQ_RANGE.search(stress_cmd)
-    return int(match.groups()[-1]) if match else None
+    if is_latte(stress_cmd):
+        # --end-cycle is exclusive
+        return int(match.group(1)) - 1 if (match := LATTE_END.search(stress_cmd)) else None
+    return int(match.group(2)) if (match := SEQ_RANGE.search(stress_cmd)) else None
 
 
 def _range_ends(commands: list[str] | str | None) -> list[int]:
@@ -359,7 +362,7 @@ def split_latte_commands(stress_cmds: list[str], parts: int) -> list[str] | None
         start, end = LATTE_START.search(stress_cmd), LATTE_END.search(stress_cmd)
         if not (start and end):
             return None
-        first, last = int(start.group(1)), int(end.group(1))
+        first, last = int(start.group(1)), int(end.group(1)) - 1  # --end-cycle is exclusive
         if (cycles := LATTE_CYCLES.search(stress_cmd)) and int(cycles.group(1)) != last - first + 1:
             return None
         ranges.append((first, last))
@@ -379,7 +382,7 @@ def split_latte_commands(stress_cmds: list[str], parts: int) -> list[str] | None
     template = templates.pop()
     return [
         template.replace("--start-cycle $start", f"--start-cycle {start}")
-        .replace("--end-cycle $end", f"--end-cycle {end}")
+        .replace("--end-cycle $end", f"--end-cycle {end + 1}")
         .replace("-P offset=$offset", f"-P offset={start - 1}")
         .replace("--duration $cycles", f"--duration {end - start + 1}")
         for start, end in split_ranges

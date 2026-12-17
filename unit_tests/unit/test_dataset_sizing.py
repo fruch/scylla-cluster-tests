@@ -505,14 +505,14 @@ def test_latte_time_bound_commands_keep_their_duration():
     assert "--threads $threads --concurrency $concurrency $throttle" in scaled
 
 
-@pytest.mark.parametrize("factor, threads, rate", [(Fraction(1, 2), 30, 46875), (2, 120, 187500)])
-def test_latte_preload_rate_scales_with_its_rows(factor, threads, rate):
-    """The latte preload's threads and rate scale with its rows, and its concurrency stays."""
+@pytest.mark.parametrize("factor, threads", [(Fraction(1, 2), 16), (2, 64)])
+def test_latte_preload_threads_scale_with_its_rows(factor, threads):
+    """The unthrottled latte preload's threads scale with its rows, and its concurrency stays."""
     (cmd, *_) = latte_params()["prepare_write_cmd"]
     scaled = scale_stress_rate(cmd, factor)
     assert f"--threads {threads} " in scaled
-    assert f"--rate {rate}" in scaled
-    assert "--concurrency 15" in scaled
+    assert "--rate" not in scaled
+    assert "--concurrency 25" in scaled
 
 
 @pytest.mark.parametrize("parts", [2, 3, 8])

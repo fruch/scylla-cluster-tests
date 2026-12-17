@@ -28,32 +28,33 @@ prepare_stress_cmd: >-
 
 # Prepare write commands: populate the database with initial data
 # Using 4 loaders, each writing ~162.5M rows (650M total)
-# CL=ALL for consistency during preparation, lower rate to avoid overload
+# CL=ALL, so every replica has the whole dataset and no repair is needed.
+# Unthrottled, 800 requests in flight per loader (32 x 25), as the 800 c-s threads of the c-s twin.
 prepare_write_cmd:
   - >-
     latte run --function write --consistency ALL --duration 162500001
-    --threads 60 --concurrency 15 --rate 93750
+    --threads 32 --concurrency 25
     --start-cycle 1 --end-cycle 162500002
     -P row_count=650000005 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency ALL --duration 162500001
-    --threads 60 --concurrency 15 --rate 93750
+    --threads 32 --concurrency 25
     --start-cycle 162500002 --end-cycle 325000003
     -P row_count=650000005 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency ALL --duration 162500001
-    --threads 60 --concurrency 15 --rate 93750
+    --threads 32 --concurrency 25
     --start-cycle 325000003 --end-cycle 487500004
     -P row_count=650000005 -P offset=0
     -P column_count=1 -P column_size=1024
     data_dir/latte/latte_cs_alike.rn
   - >-
     latte run --function write --consistency ALL --duration 162500001
-    --threads 60 --concurrency 15 --rate 93750
+    --threads 32 --concurrency 25
     --start-cycle 487500004 --end-cycle 650000005
     -P row_count=650000005 -P offset=0
     -P column_count=1 -P column_size=1024
